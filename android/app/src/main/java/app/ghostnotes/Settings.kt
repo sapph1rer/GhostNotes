@@ -8,21 +8,33 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.ContentPaste
+import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.FactCheck
+import androidx.compose.material.icons.outlined.Fingerprint
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Key
+import androidx.compose.material.icons.outlined.Language
+import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.PhonelinkLock
+import androidx.compose.material.icons.outlined.QrCodeScanner
+import androidx.compose.material.icons.outlined.Restore
+import androidx.compose.material.icons.outlined.ScreenshotMonitor
+import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material.icons.outlined.TextSnippet
+import androidx.compose.material.icons.outlined.Timer
+import androidx.compose.material.icons.outlined.Upload
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -36,7 +48,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.lifecycle.lifecycleScope
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -46,8 +58,14 @@ import uniffi.ghostnotes_ffi.NotesVault
 import uniffi.ghostnotes_ffi.restoreBackup
 import uniffi.ghostnotes_ffi.verifyBackup
 
+private const val VERSION = "0.1.0"
+
 /** A dialog that asks for one password, runs `work` off the main thread and reports errors in place. */
 private class PasswordAsk(val title: String, val text: String, val confirm: String, val work: (String) -> Unit)
+
+private class Confirm(val title: String, val text: String, val button: String, val danger: Boolean, val run: () -> Unit)
+
+private enum class Sheet { Language, About, Security, ChangePassword }
 
 @Composable
 fun SettingsScreen(state: AppState, activity: MainActivity) {
@@ -56,27 +74,30 @@ fun SettingsScreen(state: AppState, activity: MainActivity) {
     val scope = rememberCoroutineScope()
     var quick by remember { mutableStateOf(BiometricKey.isEnabled(activity)) }
     var hasRecovery by remember { mutableStateOf(runCatching { v.hasRecovery() }.getOrDefault(false)) }
+    var sheet by remember { mutableStateOf<Sheet?>(null) }
     var ask by remember { mutableStateOf<PasswordAsk?>(null) }
-    var changing by remember { mutableStateOf(false) }
+    var confirm by remember { mutableStateOf<Confirm?>(null) }
     var pendingBytes by remember { mutableStateOf<ByteArray?>(null) }
     var report by remember { mutableStateOf<Pair<BackupReport, (() -> Unit)?>?>(null) }
+    var scanning by remember { mutableStateOf(false) }
+    var received by remember { mutableStateOf<ByteArray?>(null) }
     BackHandler { state.screen = Screen.Home }
 
     val saveBackup = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         val b = pendingBytes
         pendingBytes = null
         if (uri != null && b != null) runCatching { writeTo(ctx, uri, b) }
-            .onSuccess { state.message = "Encrypted backup saved. Use “Test a backup” to check it opens." }
-            .onFailure { state.message = it.message }
+            .onSuccess { state.message = tr("Backup saved. Use “Test a backup” to check it opens.") }
+            .onFailure { state.message = errorText(it) }
     }
 
     fun read(uri: Uri?, then: (ByteArray) -> Unit) {
-        if (uri != null) runCatching { readPicked(ctx, uri).bytes }.onSuccess(then).onFailure { state.message = it.message }
+        if (uri != null) runCatching { readPicked(ctx, uri).bytes }.onSuccess(then).onFailure { state.message = errorText(it) }
     }
 
     val testBackup = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         read(uri) { bytes ->
-            ask = PasswordAsk("Test backup", "Enter the master password the backup was made with. Nothing in your vault changes.", "Test") { pw ->
+            ask = PasswordAsk(tr("Test a backup"), tr("Enter the backup's master password. Nothing in your vault changes."), tr("Test")) { pw ->
                 val r = verifyBackup(bytes, pw)
                 scope.launch { report = r to null }
             }
@@ -85,19 +106,21 @@ fun SettingsScreen(state: AppState, activity: MainActivity) {
 
     val restore = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         read(uri) { bytes ->
-            ask = PasswordAsk("Restore backup", "Enter the master password the backup was made with. It is checked before anything is replaced.", "Check") { pw ->
+            ask = PasswordAsk(tr("Restore from backup"), tr("Enter the backup's master password. It is checked before anything is replaced."), tr("Check")) { pw ->
                 val r = verifyBackup(bytes, pw)
                 scope.launch {
                     report = r to {
-                        // Replace the vault only after a full restore test passed.
-                        state.lock()
-                        v.destroy()
-                        state.vault = null
-                        scope.launch {
+                        // The activity's scope: locking removes this screen, and its own scope with it.
+                        activity.lifecycleScope.launch {
+                            state.busy = true
+                            state.lock()
+                            v.destroy()
+                            state.vault = null
                             val result = bg { restoreBackup(bytes, pw, state.path) }
                             BiometricKey.reset(activity) // the backup may hold a different data key
-                            state.message = result.fold({ "Backup restored. Unlock with the backup's master password." }, { it.message })
                             state.vault = NotesVault.open(state.path)
+                            state.busy = false
+                            state.message = result.fold({ tr("Backup restored. Unlock with the backup's master password.") }, { errorText(it) })
                         }
                     }
                 }
@@ -105,104 +128,175 @@ fun SettingsScreen(state: AppState, activity: MainActivity) {
         }
     }
 
-    val importNote = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        read(uri) { bytes ->
-            val target = state.notebooks.firstOrNull { it.open && !it.protected } ?: state.notebooks.firstOrNull { it.open }
-            if (target == null) state.message = "Unlock a notebook first." else
-                ask = PasswordAsk("Import shared note", "Enter the password the note was shared with. It goes into “${target.name}”.", "Import") { pw ->
-                    v.importNote(bytes, pw, target.id)
-                    scope.launch { state.refresh(); state.message = "Note imported into “${target.name}”." }
-                }
-        }
-    }
+    val importNote = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> read(uri) { received = it } }
 
-    Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-        Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton({ state.screen = Screen.Home }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") }
-            Text("Settings", fontSize = 22.sp)
-        }
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
-            Section("Unlock")
+    BackScaffold(tr("Settings"), { state.screen = Screen.Home }) {
+        Section(tr("Security")) {
             val canQuick = BiometricKey.available(activity) || quick
-            Toggle(
-                "Biometric unlock",
-                if (BiometricKey.available(activity)) "Fingerprint, face or screen lock, through Android Keystore" else "Set a screen lock on this phone to use it",
-                quick, canQuick,
-            ) { on ->
-                if (!on) { BiometricKey.disable(activity); quick = false }
-                else BiometricKey.prompt(activity, "Turn on biometric unlock", BiometricKey.encryptCipher(), onSuccess = { c ->
+            fun setQuick(on: Boolean) {
+                if (!on) {
+                    BiometricKey.disable(activity)
+                    quick = false
+                } else BiometricKey.prompt(activity, tr("Turn on biometric unlock"), BiometricKey.encryptCipher(), onSuccess = { c ->
                     if (state.attempt { BiometricKey.save(activity, c, v.dataKey()) }) quick = true
                 }, onError = { state.message = it })
             }
-            Choice("Auto-lock", listOf(0 to "Immediately", 1 to "After 1 minute", 5 to "After 5 minutes", 15 to "After 15 minutes"), state.autoLockMinutes, state::setAutoLock)
-            Toggle("Lock when the screen turns off", null, state.lockOnScreenOff, true, state::changeLockOnScreenOff)
-            Item("Change master password") { changing = true }
-
-            Section("Privacy")
-            Choice("Clear copied text after", listOf(15 to "15 seconds", 30 to "30 seconds", 60 to "1 minute"), state.clipboardSeconds, state::changeClipboardSeconds)
-            Toggle("Allow screenshots", "Off keeps notes out of screenshots, screen recording and the app switcher", state.allowScreenshots, true) {
-                state.setAllowScreenshots(activity, it)
-            }
-
-            Section("Recovery phrase")
-            Text(
-                if (hasRecovery) "A recovery phrase is set. Making a new one stops the old one from working."
-                else "No recovery phrase: if you forget the master password, your notes are gone.",
-                Modifier.padding(horizontal = 20.dp, vertical = 4.dp), color = Ink.dim, style = MaterialTheme.typography.bodyMedium,
+            SettingRow(
+                Icons.Outlined.Fingerprint, tr("Biometric unlock"),
+                if (BiometricKey.available(activity)) tr("Fingerprint, face or screen lock") else tr("Set a screen lock on this phone first"),
+                trailing = { Switch(quick, ::setQuick, enabled = canQuick) },
+                onClick = { if (canQuick) setQuick(!quick) },
             )
-            Item(if (hasRecovery) "Make a new recovery phrase" else "Create a recovery phrase") {
-                state.attempt { state.recoveryToShow = v.createRecovery(); hasRecovery = true }
+            SettingRow(Icons.Outlined.Timer, tr("Auto-lock"), tr("After leaving the app"))
+            Segmented(listOf(0, 1, 5, 15), state.autoLockMinutes, { if (it == 0) tr("Now") else tr("%d min", it) }, state::setAutoLock)
+            SettingRow(
+                Icons.Outlined.PhonelinkLock, tr("Lock when the screen turns off"),
+                trailing = { Switch(state.lockOnScreenOff, state::changeLockOnScreenOff) },
+                onClick = { state.changeLockOnScreenOff(!state.lockOnScreenOff) },
+            )
+            SettingRow(Icons.Outlined.Key, tr("Change master password"), onClick = { sheet = Sheet.ChangePassword })
+            fun newPhrase() {
+                confirm = Confirm(
+                    tr("Recovery phrase"),
+                    tr("24 words are shown once. Anyone who has them can open your vault. A new phrase cancels the old one."),
+                    tr("Show phrase"), false,
+                ) { state.attempt { state.recoveryToShow = v.createRecovery(); hasRecovery = true } }
             }
-            if (hasRecovery) Item("Remove recovery phrase") { state.attempt { v.removeRecovery(); hasRecovery = false } }
-
-            Section("Backup")
-            Item("Export encrypted backup", "The whole vault, encrypted, sealed again under your master password") {
-                ask = PasswordAsk("Export backup", "Enter your master password.", "Export") { pw ->
+            SettingRow(
+                Icons.Outlined.TextSnippet, tr("Recovery phrase"),
+                if (hasRecovery) tr("On. Tap to make a new one.") else tr("Off. A forgotten password can't be reset."),
+                trailing = {
+                    Switch(hasRecovery, { on ->
+                        if (on) newPhrase() else confirm = Confirm(
+                            tr("Remove recovery phrase?"), tr("If you then forget the master password, your notes are gone."), tr("Remove"), true,
+                        ) { state.attempt { v.removeRecovery(); hasRecovery = false } }
+                    })
+                },
+                onClick = ::newPhrase,
+            )
+        }
+        Section(tr("Privacy")) {
+            SettingRow(Icons.Outlined.ContentPaste, tr("Clear clipboard"), tr("After copying from a note"))
+            Segmented(listOf(15, 30, 60), state.clipboardSeconds, { tr("%d sec", it) }, state::changeClipboardSeconds)
+            SettingRow(
+                Icons.Outlined.ScreenshotMonitor, tr("Allow screenshots"), tr("When off, notes can't be captured or recorded"),
+                trailing = { Switch(state.allowScreenshots, { state.setAllowScreenshots(activity, it) }) },
+                onClick = { state.setAllowScreenshots(activity, !state.allowScreenshots) },
+            )
+        }
+        Section(tr("Appearance")) {
+            SettingRow(Icons.Outlined.Language, tr("Language"), Lang.name(Lang.pref), onClick = { sheet = Sheet.Language })
+            SettingRow(Icons.Outlined.Palette, tr("Theme"), tr("Light, dark, or follow the phone"))
+            Segmented(ThemeMode.entries, state.theme, { tr(it.label) }, state::setThemeMode)
+        }
+        Section(tr("Backup & sharing")) {
+            SettingRow(Icons.Outlined.Upload, tr("Export backup"), tr("The whole vault in one encrypted file"), onClick = {
+                ask = PasswordAsk(tr("Export backup"), tr("Enter your master password."), tr("Export")) { pw ->
                     val bytes = v.exportBackup(pw)
                     scope.launch {
                         pendingBytes = bytes
                         saveBackup.launch("GhostNotes-${SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).format(Date())}.gnbak")
                     }
                 }
-            }
-            Item("Test a backup", "Decrypts every note and file in it to prove it can be restored") { testBackup.launch(arrayOf("*/*")) }
-            Item("Restore from backup", "Replaces everything in this vault") { restore.launch(arrayOf("*/*")) }
-
-            Section("Sharing")
-            Item("Import shared note", "Open a .gnote file someone sent you") { importNote.launch(arrayOf("*/*")) }
-
-            Section("About")
-            Text(
-                "GhostNotes has no internet permission, no account and no analytics. Master password → Argon2id → key that wraps " +
-                    "the data key → per-notebook keys → AES-256-GCM for every note, tag, title and file. Search runs only " +
-                    "on this phone, over notes decrypted in memory.",
-                Modifier.padding(horizontal = 20.dp, vertical = 8.dp), color = Ink.dim, style = MaterialTheme.typography.bodyMedium,
-            )
+            })
+            SettingRow(Icons.Outlined.FactCheck, tr("Test a backup"), tr("Check that a backup can be restored"), onClick = { testBackup.launch(arrayOf("*/*")) })
+            SettingRow(Icons.Outlined.Restore, tr("Restore from backup"), tr("Replaces everything in this vault"), onClick = { restore.launch(arrayOf("*/*")) })
+            SettingRow(Icons.Outlined.QrCodeScanner, tr("Scan QR code"), tr("Receive notes from another phone"), onClick = { scanning = true })
+            SettingRow(Icons.Outlined.Download, tr("Import shared notes"), tr("Open a .gnote file"), onClick = { importNote.launch(arrayOf("*/*")) })
         }
+        Section(tr("About")) {
+            SettingRow(Icons.Outlined.Info, tr("About GhostNotes"), tr("Version %s", VERSION), onClick = { sheet = Sheet.About })
+        }
+        Spacer(Modifier.height(16.dp))
     }
 
+    when (sheet) {
+        Sheet.Language -> AlertDialog(
+            onDismissRequest = { sheet = null },
+            title = { Text(tr("Language")) },
+            text = {
+                Column {
+                    Lang.options.forEach { o ->
+                        val pick = { state.setLanguage(o); sheet = null }
+                        Row(Modifier.fillMaxWidth().clickable(onClick = pick), verticalAlignment = Alignment.CenterVertically) {
+                            RadioButton(Lang.pref == o, pick)
+                            Text(Lang.name(o))
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton({ sheet = null }) { Text(tr("Cancel")) } },
+        )
+        Sheet.About -> AlertDialog(
+            onDismissRequest = { sheet = null },
+            icon = { Icon(Icons.Outlined.Info, null) },
+            title = { Text("GhostNotes $VERSION") },
+            text = { Text(tr("Private notes that stay on your phone.\n\nEncrypted with your master password. No account, no cloud, no tracking, no internet permission.")) },
+            confirmButton = { TextButton({ sheet = null }) { Text("OK") } },
+            dismissButton = { TextButton({ sheet = Sheet.Security }) { Text(tr("How it's protected")) } },
+        )
+        Sheet.Security -> AlertDialog(
+            onDismissRequest = { sheet = null },
+            icon = { Icon(Icons.Outlined.Shield, null) },
+            title = { Text(tr("How it's protected")) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    listOf(
+                        tr("Keys") to tr("Argon2id turns your master password into a key that unlocks a random data key. Each notebook then has its own key."),
+                        tr("Encryption") to tr("AES-256-GCM covers note text, titles, tags, notebook names and files."),
+                        tr("On this phone") to tr("Search runs on decrypted notes in memory only. Locking wipes the keys."),
+                        tr("Limits") to tr("The file still shows how many items exist and their sizes. Text on screen or in your keyboard is outside the app's control."),
+                    ).forEach { (head, body) ->
+                        Column {
+                            Text(head, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                            Text(body, style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton({ sheet = null }) { Text("OK") } },
+        )
+        Sheet.ChangePassword -> ChangePasswordDialog(v) { ok -> sheet = null; if (ok) state.message = tr("Master password changed.") }
+        null -> {}
+    }
+    if (scanning) ScanDialog({ scanning = false }) { scanning = false; received = it }
+    received?.let { ImportDialog(state, it) { received = null } }
     ask?.let { a -> PasswordAskDialog(a) { ask = null } }
-    if (changing) ChangePasswordDialog(v) { ok -> changing = false; if (ok) state.message = "Master password changed." }
+    confirm?.let { c ->
+        AlertDialog(
+            onDismissRequest = { confirm = null },
+            title = { Text(c.title) },
+            text = { Text(c.text) },
+            confirmButton = {
+                TextButton({ confirm = null; c.run() }) {
+                    Text(c.button, color = if (c.danger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
+                }
+            },
+            dismissButton = { TextButton({ confirm = null }) { Text(tr("Cancel")) } },
+        )
+    }
     report?.let { (r, apply) ->
         AlertDialog(
             onDismissRequest = { report = null },
-            title = { Text(if (apply == null) "Backup is good" else "Restore this backup?") },
+            title = { Text(if (apply == null) tr("Backup is good") else tr("Restore this backup?")) },
             text = {
                 Text(
-                    "Verified: ${r.notebooks} notebooks, ${r.notes} notes and ${r.attachments} files decrypted without errors." +
-                        (if (r.protected > 0u) "\n${r.protected} password-protected notebooks were counted but need their own passwords to open." else "") +
-                        (if (apply != null) "\n\nEverything now in this vault will be replaced." else ""),
+                    tr("Checked: %d notebooks, %d notes and %d files.", r.notebooks, r.notes, r.attachments) +
+                        (if (r.protected > 0u) "\n" + tr("%d locked notebooks need their own passwords to open.", r.protected) else "") +
+                        (if (apply != null) "\n\n" + tr("Everything now in this vault will be replaced.") else ""),
                 )
             },
             confirmButton = {
                 TextButton({ report = null; apply?.invoke() }) {
-                    Text(if (apply == null) "OK" else "Replace vault", color = if (apply == null) Ink.accent else MaterialTheme.colorScheme.error)
+                    Text(
+                        if (apply == null) "OK" else tr("Replace vault"),
+                        color = if (apply == null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                    )
                 }
             },
-            dismissButton = { if (apply != null) TextButton({ report = null }) { Text("Cancel") } },
+            dismissButton = { if (apply != null) TextButton({ report = null }) { Text(tr("Cancel")) } },
         )
     }
-    MessageDialog(state)
 }
 
 @Composable
@@ -213,21 +307,21 @@ private fun PasswordAskDialog(a: PasswordAsk, onDismiss: () -> Unit) {
     val scope = rememberCoroutineScope()
     fun go() = scope.launch {
         busy = true
-        bg { a.work(pw) }.onSuccess { onDismiss() }.onFailure { error = it.message }
+        bg { a.work(pw) }.onSuccess { onDismiss() }.onFailure { error = errorText(it) }
         busy = false
     }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(a.title) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(a.text, color = Ink.dim)
-                PasswordField(pw, "Password", ImeAction.Done, { go() }) { pw = it }
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(a.text)
+                PasswordField(pw, tr("Password"), ImeAction.Done, { go() }) { pw = it }
                 ErrorText(error)
             }
         },
-        confirmButton = { TextButton({ go() }, enabled = !busy && pw.isNotEmpty()) { Text(if (busy) "Working…" else a.confirm) } },
-        dismissButton = { TextButton(onDismiss) { Text("Cancel") } },
+        confirmButton = { TextButton({ go() }, enabled = !busy && pw.isNotEmpty()) { Text(if (busy) tr("Working…") else a.confirm) } },
+        dismissButton = { TextButton(onDismiss) { Text(tr("Cancel")) } },
     )
 }
 
@@ -241,12 +335,12 @@ private fun ChangePasswordDialog(v: NotesVault, onDone: (Boolean) -> Unit) {
     val scope = rememberCoroutineScope()
     AlertDialog(
         onDismissRequest = { onDone(false) },
-        title = { Text("Change master password") },
+        title = { Text(tr("Change master password")) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                PasswordField(old, "Current password") { old = it }
-                PasswordField(pw, "New password") { pw = it }
-                PasswordField(pw2, "Confirm new password", ImeAction.Done) { pw2 = it }
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                PasswordField(old, tr("Current password")) { old = it }
+                PasswordField(pw, tr("New password")) { pw = it }
+                PasswordField(pw2, tr("Confirm new password"), ImeAction.Done) { pw2 = it }
                 StrengthMeter(pw)
                 ErrorText(error)
             }
@@ -256,58 +350,11 @@ private fun ChangePasswordDialog(v: NotesVault, onDone: (Boolean) -> Unit) {
                 error = passwordProblem(pw, pw2)
                 if (error == null) scope.launch {
                     busy = true
-                    bg { v.changePassword(old, pw) }.onSuccess { onDone(true) }.onFailure { error = it.message }
+                    bg { v.changePassword(old, pw) }.onSuccess { onDone(true) }.onFailure { error = errorText(it) }
                     busy = false
                 }
-            }, enabled = !busy) { Text(if (busy) "Changing…" else "Change") }
+            }, enabled = !busy) { Text(if (busy) tr("Working…") else tr("Change")) }
         },
-        dismissButton = { TextButton({ onDone(false) }) { Text("Cancel") } },
-    )
-}
-
-@Composable
-private fun Section(title: String) {
-    HorizontalDivider(Modifier.padding(top = 12.dp), color = Ink.line)
-    Text(title, Modifier.padding(start = 20.dp, top = 14.dp, bottom = 4.dp), color = Ink.accent, style = MaterialTheme.typography.labelLarge)
-}
-
-@Composable
-private fun Item(title: String, sub: String? = null, onClick: () -> Unit) = Column(
-    Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 12.dp),
-) {
-    Text(title, fontSize = 17.sp)
-    if (sub != null) Text(sub, color = Ink.dim, style = MaterialTheme.typography.bodySmall)
-}
-
-@Composable
-private fun Toggle(title: String, sub: String?, on: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) = Row(
-    Modifier.fillMaxWidth().clickable(enabled) { onChange(!on) }.padding(horizontal = 20.dp, vertical = 10.dp),
-    verticalAlignment = Alignment.CenterVertically,
-) {
-    Column(Modifier.weight(1f)) {
-        Text(title, fontSize = 17.sp, color = if (enabled) Ink.text else Ink.dim)
-        if (sub != null) Text(sub, color = Ink.dim, style = MaterialTheme.typography.bodySmall)
-    }
-    Switch(on, onChange, enabled = enabled, colors = SwitchDefaults.colors(checkedTrackColor = Ink.accent))
-}
-
-@Composable
-private fun Choice(title: String, options: List<Pair<Int, String>>, value: Int, onChange: (Int) -> Unit) {
-    var open by remember { mutableStateOf(false) }
-    Item(title, options.firstOrNull { it.first == value }?.second ?: "") { open = true }
-    if (open) AlertDialog(
-        onDismissRequest = { open = false },
-        title = { Text(title) },
-        text = {
-            Column {
-                options.forEach { (v, label) ->
-                    Text(
-                        (if (v == value) "●  " else "○  ") + label,
-                        Modifier.fillMaxWidth().clickable { onChange(v); open = false }.padding(vertical = 12.dp), fontSize = 16.sp,
-                    )
-                }
-            }
-        },
-        confirmButton = { TextButton({ open = false }) { Text("Close") } },
+        dismissButton = { TextButton({ onDone(false) }) { Text(tr("Cancel")) } },
     )
 }

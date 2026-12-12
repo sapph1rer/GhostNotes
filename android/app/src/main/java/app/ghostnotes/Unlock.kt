@@ -1,6 +1,16 @@
 package app.ghostnotes
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -16,7 +26,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Fingerprint
-import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.AlertDialog
@@ -55,13 +64,30 @@ import uniffi.ghostnotes_ffi.passwordStrength
 @Composable
 fun GhostApp(state: AppState, activity: MainActivity) {
     when {
+        state.busy -> CenteredColumn { CircularProgressIndicator() }
         state.vault == null -> SetupScreen(state, activity)
         !state.unlocked -> UnlockScreen(state, activity)
-        else -> when (val s = state.screen) {
-            Screen.Home -> HomeScreen(state, activity)
-            Screen.Settings -> SettingsScreen(state, activity)
-            is Screen.Note -> NoteScreen(state, activity, s.id)
+        // Only inside the unlocked branch: locking removes every screen at once, with no exit animation.
+        else -> AnimatedContent(
+            state.screen,
+            transitionSpec = {
+                val dir = if (targetState == Screen.Home) -1 else 1
+                (slideInHorizontally(tween(240)) { dir * it / 6 } + fadeIn(tween(240))) togetherWith
+                    (slideOutHorizontally(tween(240)) { -dir * it / 6 } + fadeOut(tween(120)))
+            },
+            label = "screen",
+        ) { s ->
+            when (s) {
+                Screen.Home -> HomeScreen(state, activity)
+                Screen.Settings -> SettingsScreen(state, activity)
+                is Screen.Note -> NoteScreen(state, activity, s.id)
+            }
         }
+    }
+    // Here, not on one screen, so they show wherever they were raised.
+    if (state.unlocked) {
+        state.recoveryToShow?.let { RecoveryPhraseDialog(it) { state.recoveryToShow = null } }
+        MessageDialog(state)
     }
 }
 
@@ -76,12 +102,12 @@ fun CenteredColumn(content: @Composable () -> Unit) = Column(
 fun PasswordField(value: String, label: String, ime: ImeAction = ImeAction.Next, onDone: () -> Unit = {}, onChange: (String) -> Unit) {
     var show by remember { mutableStateOf(false) }
     OutlinedTextField(
-        value, onChange, Modifier.fillMaxWidth(), label = { Text(label) }, singleLine = true,
+        value, onChange, Modifier.fillMaxWidth(), label = { Text(label) }, singleLine = true, shape = RoundedCornerShape(12.dp),
         visualTransformation = if (show) VisualTransformation.None else PasswordVisualTransformation(),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ime, autoCorrectEnabled = false),
         keyboardActions = KeyboardActions(onDone = { onDone() }),
         trailingIcon = {
-            IconButton({ show = !show }) { Icon(if (show) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility, if (show) "Hide" else "Show") }
+            IconButton({ show = !show }) { Icon(if (show) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility, if (show) tr("Hide") else tr("Show")) }
         },
     )
 }
@@ -96,11 +122,11 @@ fun StrengthMeter(pw: String) {
     if (pw.isEmpty()) return
     val s = remember(pw) { passwordStrength(pw) }
     val (label, color) = when {
-        s.common -> "Too common" to MaterialTheme.colorScheme.error
-        s.level.toInt() == 0 -> "Weak" to MaterialTheme.colorScheme.error
-        s.level.toInt() == 1 -> "Fair" to Color(0xFFE0A100)
-        s.level.toInt() == 2 -> "Good" to Color(0xFF8FC1FF)
-        else -> "Strong" to Color(0xFF4CC38A)
+        s.common -> tr("Too common") to MaterialTheme.colorScheme.error
+        s.level.toInt() == 0 -> tr("Weak") to MaterialTheme.colorScheme.error
+        s.level.toInt() == 1 -> tr("Fair") to Color(0xFFE0A100)
+        s.level.toInt() == 2 -> tr("Good") to Color(0xFF8FC1FF)
+        else -> tr("Strong") to Color(0xFF4CC38A)
     }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         LinearProgressIndicator(progress = { s.bits.coerceAtMost(80u).toFloat() / 80f }, color = color, modifier = Modifier.fillMaxWidth())
@@ -110,15 +136,15 @@ fun StrengthMeter(pw: String) {
 
 /** The password rules for a master or notebook password. Null when fine. */
 fun passwordProblem(pw: String, pw2: String): String? = when {
-    pw.length < 8 -> "Use at least 8 characters."
-    !passwordStrength(pw).acceptable -> "That password is too easy to guess. Try a longer one or a generated passphrase."
-    pw != pw2 -> "Passwords do not match."
+    pw.length < 8 -> tr("Use at least 8 characters.")
+    !passwordStrength(pw).acceptable -> tr("That password is too easy to guess. Try a longer one or a generated passphrase.")
+    pw != pw2 -> tr("Passwords do not match.")
     else -> null
 }
 
 @Composable
 private fun Hero(title: String, text: String) {
-    Icon(Icons.Outlined.Shield, null, Modifier.size(56.dp), tint = Ink.accent)
+    Image(painterResource(R.drawable.logo), null, Modifier.size(104.dp))
     Text(title, style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
     Text(text, style = MaterialTheme.typography.bodyMedium, color = Ink.dim, textAlign = TextAlign.Center)
 }
@@ -144,28 +170,27 @@ fun SetupScreen(state: AppState, activity: MainActivity) {
                     state.onUnlocked()
                     BiometricKey.offerSetup(activity, { it.dataKey() }) { e -> if (e != null) state.message = e }
                 }
-                .onFailure { error = it.message }
+                .onFailure { error = errorText(it) }
             busy = false
         }
     }
 
     CenteredColumn {
         Hero(
-            "Welcome to GhostNotes",
-            "Everything stays on this phone, encrypted. No account, no cloud. Create a master password: it can't be reset, " +
-                "but you'll also get a recovery phrase to write down.",
+            tr("Welcome to GhostNotes"),
+            tr("Your notes stay on this phone, encrypted. Create a master password to begin."),
         )
-        PasswordField(pw, "Master password (8+ characters)") { pw = it }
-        PasswordField(pw2, "Confirm master password", ImeAction.Done, ::create) { pw2 = it }
+        PasswordField(pw, tr("Master password (8+ characters)")) { pw = it }
+        PasswordField(pw2, tr("Confirm master password"), ImeAction.Done, ::create) { pw2 = it }
         StrengthMeter(pw)
-        TextButton({ generatePassphrase(6u).let { pw = it; pw2 = it } }) { Text("Suggest a passphrase") }
+        TextButton({ generatePassphrase(6u).let { pw = it; pw2 = it } }) { Text(tr("Suggest a passphrase")) }
         if (pw.isNotEmpty() && pw == pw2 && pw.count { it == '-' } >= 5) {
             Text(pw, style = MaterialTheme.typography.titleMedium, color = Ink.accent, textAlign = TextAlign.Center)
-            Text("Write this down before you continue.", style = MaterialTheme.typography.bodySmall, color = Ink.dim)
+            Text(tr("Write this down before you continue."), style = MaterialTheme.typography.bodySmall, color = Ink.dim)
         }
         ErrorText(error)
         Button(::create, Modifier.fillMaxWidth().height(52.dp), enabled = !busy) {
-            if (busy) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp) else Text("Create vault")
+            if (busy) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp) else Text(tr("Create vault"))
         }
     }
 }
@@ -182,10 +207,10 @@ fun UnlockScreen(state: AppState, activity: FragmentActivity) {
 
     fun quickUnlock() {
         val cipher = BiometricKey.decryptCipher(activity) ?: run {
-            error = "Quick unlock was reset (screen lock or biometrics changed). Use your master password."
+            error = tr("Quick unlock was reset (screen lock or biometrics changed). Use your master password.")
             return
         }
-        BiometricKey.prompt(activity, "Unlock GhostNotes", cipher, onSuccess = { c ->
+        BiometricKey.prompt(activity, tr("Unlock GhostNotes"), cipher, onSuccess = { c ->
             val key = BiometricKey.load(activity, c)
             try {
                 if (state.attempt { vault.unlockWithKey(key) }) state.onUnlocked() else error = state.message
@@ -205,7 +230,7 @@ fun UnlockScreen(state: AppState, activity: FragmentActivity) {
                     state.onUnlocked()
                     BiometricKey.offerSetup(activity, { vault.dataKey() }) { e -> if (e != null) state.message = e }
                 }
-                .onFailure { error = it.message }
+                .onFailure { error = errorText(it) }
             busy = false
         }
     }
@@ -213,18 +238,18 @@ fun UnlockScreen(state: AppState, activity: FragmentActivity) {
     LaunchedEffect(Unit) { if (quick) quickUnlock() }
 
     CenteredColumn {
-        Hero("GhostNotes is locked", "Enter your master password.")
-        PasswordField(pw, "Master password", ImeAction.Done, ::unlock) { pw = it }
+        Hero(tr("GhostNotes is locked"), tr("Enter your master password."))
+        PasswordField(pw, tr("Master password"), ImeAction.Done, ::unlock) { pw = it }
         ErrorText(error)
         Button(::unlock, Modifier.fillMaxWidth().height(52.dp), enabled = !busy) {
-            if (busy) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp) else Text("Unlock")
+            if (busy) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp) else Text(tr("Unlock"))
         }
         if (quick) OutlinedButton(::quickUnlock, Modifier.fillMaxWidth().height(52.dp)) {
             Icon(Icons.Filled.Fingerprint, null)
             Spacer(Modifier.size(8.dp))
-            Text("Use biometrics")
+            Text(tr("Use biometrics"))
         }
-        TextButton({ recovering = true }) { Text("Forgot it? Use your recovery phrase") }
+        TextButton({ recovering = true }) { Text(tr("Forgot it? Use your recovery phrase")) }
     }
     if (recovering) RecoveryDialog(state, vault) { recovering = false }
 }
@@ -239,16 +264,16 @@ private fun RecoveryDialog(state: AppState, vault: NotesVault, onDismiss: () -> 
     val scope = rememberCoroutineScope()
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Recover your vault") },
+        title = { Text(tr("Recover your vault")) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Type the 24 words, then choose a new master password. Notebooks with their own password still need it.", color = Ink.dim)
+                Text(tr("Type your 24 words, then choose a new master password."), color = Ink.dim)
                 OutlinedTextField(
-                    phrase, { phrase = it }, Modifier.fillMaxWidth(), label = { Text("Recovery phrase") }, minLines = 3,
+                    phrase, { phrase = it }, Modifier.fillMaxWidth(), label = { Text(tr("Recovery phrase")) }, minLines = 3,
                     keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Password),
                 )
-                PasswordField(pw, "New master password") { pw = it }
-                PasswordField(pw2, "Confirm new password", ImeAction.Done) { pw2 = it }
+                PasswordField(pw, tr("New master password")) { pw = it }
+                PasswordField(pw2, tr("Confirm new password"), ImeAction.Done) { pw2 = it }
                 StrengthMeter(pw)
                 ErrorText(error)
             }
@@ -260,12 +285,12 @@ private fun RecoveryDialog(state: AppState, vault: NotesVault, onDismiss: () -> 
                     busy = true
                     bg { vault.unlockWithRecovery(phrase, pw) }
                         .onSuccess { onDismiss(); state.onUnlocked() }
-                        .onFailure { error = it.message }
+                        .onFailure { error = errorText(it) }
                     busy = false
                 }
-            }, enabled = !busy) { Text(if (busy) "Checking…" else "Recover") }
+            }, enabled = !busy) { Text(if (busy) tr("Checking…") else tr("Recover")) }
         },
-        dismissButton = { TextButton(onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(onDismiss) { Text(tr("Cancel")) } },
     )
 }
 
@@ -274,12 +299,11 @@ private fun RecoveryDialog(state: AppState, vault: NotesVault, onDismiss: () -> 
 fun RecoveryPhraseDialog(phrase: String, onDone: () -> Unit) {
     AlertDialog(
         onDismissRequest = {},
-        title = { Text("Your recovery phrase") },
+        title = { Text(tr("Your recovery phrase")) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    "Write these 24 words on paper and keep them somewhere safe. They open your vault if you forget the " +
-                        "master password. Anyone who has them can do the same. They won't be shown again.",
+                    tr("Write these on paper and keep them safe. They are shown only once."),
                     color = Ink.dim,
                 )
                 Text(
@@ -288,6 +312,6 @@ fun RecoveryPhraseDialog(phrase: String, onDone: () -> Unit) {
                 )
             }
         },
-        confirmButton = { Button(onDone) { Text("I wrote it down") } },
+        confirmButton = { Button(onDone) { Text(tr("I wrote it down")) } },
     )
 }

@@ -18,8 +18,10 @@ android/      Kotlin + Jetpack Compose app
 - Biometric unlock through BiometricPrompt + Android Keystore (StrongBox when present)
 - 24-word recovery phrase, shown once
 - Encrypted backup export, backup test (decrypts every note and file) and restore
-- Encrypted note sharing as a password-protected `.gnote` file
+- Encrypted sharing of one or many notes, as a password-protected `.gnote` file or a series of QR codes (text only) scanned with the camera
+- Press and hold to select notes, then star, tag, move, share or trash them together
 - Read-only notes, secure clipboard (flagged sensitive, cleared after 15–60 s), panic lock
+- Light, dark or system theme; English, Thai, Russian and Spanish
 
 ## Security design
 
@@ -33,7 +35,7 @@ android/      Kotlin + Jetpack Compose app
 | Biometrics | Only an extra Keystore-wrapped copy of the DEK; the key needs a fresh strong biometric/screen-lock check per use and is reset when biometrics change |
 | Files | Backup and share files: magic + Argon2id params + salt, then AES-256-GCM with the whole header as associated data. Backups need the master password |
 | Memory | Keys are pinned (`mlock`) and wiped on drop; decrypted notes are zeroized on lock |
-| Android | No `INTERNET` permission, `FLAG_SECURE`, no recents thumbnail, tapjacking filter, incognito keyboard flag, excluded from cloud backup and device transfer, auto-lock and lock on screen off |
+| Android | No `INTERNET` permission (the camera is used only to scan QR shares), `FLAG_SECURE`, no recents thumbnail, tapjacking filter, incognito keyboard flag, excluded from cloud backup and device transfer, auto-lock and lock on screen off |
 
 Known limits: the JVM, Compose and the keyboard keep their own copies of text you view or type, and GhostNotes can't wipe those. Keyboards that ignore the incognito flag may still learn words.
 

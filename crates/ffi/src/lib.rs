@@ -161,6 +161,78 @@ pub fn restore_backup(bytes: Vec<u8>, password: String, path: String) -> R<Backu
     Ok(report(files::restore_backup(&bytes, &password, Path::new(&path))?))
 }
 
+#[derive(uniffi::Record)]
+pub struct QrCode {
+    pub size: u32,
+    /// Row by row, 1 = dark.
+    pub modules: Vec<u8>,
+}
+
+#[derive(uniffi::Record)]
+pub struct QrProgress {
+    pub have: u32,
+    pub total: u32,
+    pub data: Option<Vec<u8>>,
+}
+
+/// A sealed file as a series of QR codes.
+#[uniffi::export]
+pub fn qr_codes(data: Vec<u8>) -> R<Vec<QrCode>> {
+    ghostnotes_core::qr::split(&data)?
+        .iter()
+        .map(|text| {
+            let code = qrcode::QrCode::with_error_correction_level(text, qrcode::EcLevel::M)
+                .map_err(|e| GhostError::Other(e.to_string()))?;
+            let modules = code.to_colors().into_iter().map(|c| u8::from(c == qrcode::Color::Dark)).collect();
+            Ok(QrCode { size: code.width() as u32, modules })
+        })
+        .collect()
+}
+
+#[uniffi::export]
+pub fn qr_join(codes: Vec<String>) -> R<QrProgress> {
+    let (have, total, data) = ghostnotes_core::qr::join(&codes)?;
+    Ok(QrProgress { have, total, data })
+}
+
+/// Decodes a QR code from an 8-bit greyscale frame (CameraX Y plane, `row_stride` bytes per row).
+#[uniffi::export]
+pub fn decode_qr(width: u32, height: u32, row_stride: u32, luma: Vec<u8>) -> Option<String> {
+    let (w, h, s) = (width as usize, height as usize, row_stride as usize);
+    if w == 0 || h == 0 || s < w || luma.len() < s * (h - 1) + w {
+        return None;
+    }
+    let packed: Vec<u8> = if s == w { luma[..w * h].to_vec() } else { (0..h).flat_map(|y| luma[y * s..y * s + w].iter().copied()).collect() };
+    rxing::helpers::detect_in_luma_slice(&packed, width, height, Some(rxing::BarcodeFormat::QR_CODE))
+        .ok()
+        .map(|r| r.getText().to_string())
+}
+
+#[cfg(test)]
+mod qr_tests {
+    #[test]
+    fn scans_what_it_shows() {
+        let data = vec![0xA5u8; 900];
+        let texts: Vec<String> = super::qr_codes(data.clone())
+            .unwrap()
+            .iter()
+            .map(|c| {
+                let (n, scale, quiet) = (c.size as usize, 4, 4);
+                let side = (n + 2 * quiet) * scale;
+                let luma = (0..side * side)
+                    .map(|i| {
+                        let (x, y) = ((i % side) / scale, (i / side) / scale);
+                        let inside = x >= quiet && y >= quiet && x < n + quiet && y < n + quiet;
+                        if inside && c.modules[(y - quiet) * n + (x - quiet)] != 0 { 0 } else { 255 }
+                    })
+                    .collect();
+                super::decode_qr(side as u32, side as u32, side as u32, luma).unwrap()
+            })
+            .collect();
+        assert_eq!(super::qr_join(texts).unwrap().data, Some(data));
+    }
+}
+
 #[derive(uniffi::Object)]
 pub struct NotesVault {
     inner: Mutex<Vault>,
@@ -350,11 +422,11 @@ impl NotesVault {
         Ok(self.v().export_backup(&password)?)
     }
 
-    pub fn export_note(&self, id: String, password: String) -> R<Vec<u8>> {
-        Ok(self.v().export_note(&id, &password)?)
+    pub fn export_notes(&self, ids: Vec<String>, password: String, with_files: bool) -> R<Vec<u8>> {
+        Ok(self.v().export_notes(&ids, &password, with_files)?)
     }
 
-    pub fn import_note(&self, bytes: Vec<u8>, password: String, notebook: String) -> R<String> {
-        Ok(self.v().import_note(&bytes, &password, &notebook)?)
+    pub fn import_notes(&self, bytes: Vec<u8>, password: String, notebook: String) -> R<u32> {
+        Ok(self.v().import_notes(&bytes, &password, &notebook)?)
     }
 }

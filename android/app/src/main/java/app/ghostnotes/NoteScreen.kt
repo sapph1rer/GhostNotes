@@ -38,14 +38,19 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.InsertDriveFile
 import androidx.compose.material.icons.automirrored.outlined.Label
 import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.AttachFile
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.EditOff
+import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -78,7 +83,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import java.text.SimpleDateFormat
+import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.delay
@@ -86,7 +91,8 @@ import kotlinx.coroutines.launch
 import uniffi.ghostnotes_ffi.AttachmentView
 import uniffi.ghostnotes_ffi.NoteView
 
-private val editedFmt = SimpleDateFormat("MMM d, yyyy, h:mm a", Locale.ENGLISH)
+private fun editedDate(ms: Long): String =
+    DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT, Locale(Lang.code)).format(Date(ms))
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -133,57 +139,60 @@ fun NoteScreen(state: AppState, activity: MainActivity, id: String) {
         if (uri != null) scope.launch {
             bg { readPicked(ctx, uri).let { f -> v.addAttachment(id, f.name, f.mime, f.bytes) } }
                 .onSuccess { attachments = v.attachments(id) }
-                .onFailure { state.message = it.message }
+                .onFailure { state.message = errorText(it) }
         }
     }
 
     Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(::close) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") }
+            IconButton(::close) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, tr("Back")) }
             Spacer(Modifier.weight(1f))
             Surface(shape = RoundedCornerShape(10.dp), color = Ink.card, border = BorderStroke(1.dp, Ink.line)) {
                 Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Outlined.Lock, null, Modifier.size(16.dp), tint = Ink.dim)
                     Spacer(Modifier.width(6.dp))
-                    Text(if (draft.readOnly) "Read-only" else "E2EE", color = Ink.dim, fontSize = 14.sp)
+                    Text(if (draft.readOnly) tr("Read-only") else "E2EE", color = Ink.dim, fontSize = 14.sp)
                 }
             }
             Spacer(Modifier.width(10.dp))
             Surface(shape = RoundedCornerShape(12.dp), color = Ink.field, border = BorderStroke(1.dp, Ink.line)) {
                 Row(Modifier.padding(3.dp)) {
-                    ModeButton(Icons.Outlined.Edit, "Edit", editing) {
-                        if (draft.readOnly) state.message = "This note is read-only. Turn it off in the ⋯ menu to edit." else editing = true
+                    ModeButton(Icons.Outlined.Edit, tr("Edit"), editing) {
+                        if (draft.readOnly) state.message = tr("This note is read-only. Turn it off in the ⋯ menu to edit.") else editing = true
                     }
-                    ModeButton(Icons.Outlined.Visibility, "Preview", !editing) { editing = false; save() }
+                    ModeButton(Icons.Outlined.Visibility, tr("Preview"), !editing) { editing = false; save() }
                 }
             }
             Box {
-                IconButton({ menu = true }) { Icon(Icons.Outlined.MoreHoriz, "More") }
-                DropdownMenu(menu, { menu = false }) {
-                    DropdownMenuItem({ Text(if (draft.starred) "Unstar" else "Star") }, { menu = false; draft = draft.copy(starred = !draft.starred) })
-                    DropdownMenuItem({ Text(if (draft.readOnly) "Allow editing" else "Make read-only") }, {
+                IconButton({ menu = true }) { Icon(Icons.Outlined.MoreHoriz, tr("More")) }
+                AppMenu(menu, { menu = false }) {
+                    MenuItem(if (draft.starred) Icons.Filled.Star else Icons.Outlined.StarOutline, if (draft.starred) tr("Unstar") else tr("Star")) {
+                        menu = false
+                        draft = draft.copy(starred = !draft.starred)
+                    }
+                    MenuItem(if (draft.readOnly) Icons.Outlined.Edit else Icons.Outlined.EditOff, if (draft.readOnly) tr("Allow editing") else tr("Make read-only")) {
                         menu = false
                         save()
                         draft = draft.copy(readOnly = !draft.readOnly)
                         if (draft.readOnly) editing = false
-                    })
-                    DropdownMenuItem({ Text("Copy text") }, { menu = false; SecureClipboard.copy(ctx, draft.body, state.clipboardSeconds) })
-                    if (!draft.readOnly) DropdownMenuItem({ Text("Attach file") }, { menu = false; attach.launch(arrayOf("*/*")) })
-                    DropdownMenuItem({ Text("Move to notebook…") }, { menu = false; moving = true })
-                    DropdownMenuItem({ Text("Share encrypted…") }, { menu = false; save(); sharing = true })
-                    DropdownMenuItem({ Text("Move to trash") }, { menu = false; draft = draft.copy(trashed = true); close() })
+                    }
+                    MenuItem(Icons.Outlined.ContentCopy, tr("Copy text")) { menu = false; SecureClipboard.copy(ctx, draft.body, state.clipboardSeconds) }
+                    if (!draft.readOnly) MenuItem(Icons.Outlined.AttachFile, tr("Attach file")) { menu = false; attach.launch(arrayOf("*/*")) }
+                    MenuItem(Icons.Outlined.Folder, tr("Move to notebook")) { menu = false; moving = true }
+                    MenuItem(Icons.Outlined.Share, tr("Share encrypted")) { menu = false; save(); sharing = true }
+                    MenuItem(Icons.Outlined.DeleteOutline, tr("Move to trash"), danger = true) { menu = false; draft = draft.copy(trashed = true); close() }
                 }
             }
         }
         HorizontalDivider(color = Ink.line)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
             Column(Modifier.padding(horizontal = 20.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                val titleStyle = TextStyle(color = Ink.text, fontSize = 30.sp, fontWeight = FontWeight.Bold, lineHeight = 38.sp)
+                val titleStyle = TextStyle(color = Ink.text, fontSize = 26.sp, fontWeight = FontWeight.Bold, lineHeight = 34.sp)
                 if (editing) BasicTextField(
                     draft.title, { draft = draft.copy(title = it) }, Modifier.fillMaxWidth(), textStyle = titleStyle,
                     cursorBrush = SolidColor(Ink.accent), keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-                    decorationBox = { inner -> Box { if (draft.title.isEmpty()) Text("Title", style = titleStyle.copy(color = Ink.dim)); inner() } },
-                ) else Text(draft.title.ifBlank { "Untitled" }, style = titleStyle)
+                    decorationBox = { inner -> Box { if (draft.title.isEmpty()) Text(tr("Title"), style = titleStyle.copy(color = Ink.dim)); inner() } },
+                ) else Text(draft.title.ifBlank { tr("Untitled") }, style = titleStyle)
 
                 MetaRow(Icons.Outlined.Folder) {
                     Text(state.notebookName(draft.notebook), Modifier.clickable { moving = true }, color = Ink.dim, fontSize = 17.sp)
@@ -196,11 +205,11 @@ fun NoteScreen(state: AppState, activity: MainActivity, id: String) {
                         if (!draft.readOnly) Surface(
                             Modifier.clip(RoundedCornerShape(50)).clickable { addingTag = true },
                             shape = RoundedCornerShape(50), color = Color.Transparent, border = BorderStroke(1.dp, Ink.line),
-                        ) { Text("+ Add tag", Modifier.padding(horizontal = 12.dp, vertical = 5.dp), color = Ink.dim, fontSize = 14.sp) }
+                        ) { Text("+ " + tr("Add tag"), Modifier.padding(horizontal = 12.dp, vertical = 5.dp), color = Ink.dim, fontSize = 14.sp) }
                     }
                 }
                 MetaRow(Icons.Outlined.CalendarMonth) {
-                    Text("Edited ${editedFmt.format(Date(saved.updated))}", color = Ink.dim, fontSize = 15.sp)
+                    Text(tr("Edited %s", editedDate(saved.updated)), color = Ink.dim, fontSize = 14.sp)
                 }
             }
             HorizontalDivider(color = Ink.line)
@@ -212,7 +221,7 @@ fun NoteScreen(state: AppState, activity: MainActivity, id: String) {
                         textStyle = bodyStyle, cursorBrush = SolidColor(Ink.accent),
                         decorationBox = { inner ->
                             Box {
-                                if (draft.body.isEmpty()) Text("Write in Markdown: # heading, **bold**, - [ ] task, ```code```, | table |", style = bodyStyle.copy(color = Ink.dim))
+                                if (draft.body.isEmpty()) Text(tr("Write in Markdown: # heading, **bold**, - [ ] task, ```code```, | table |"), style = bodyStyle.copy(color = Ink.dim))
                                 inner()
                             }
                         },
@@ -230,7 +239,7 @@ fun NoteScreen(state: AppState, activity: MainActivity, id: String) {
             if (attachments.isNotEmpty()) {
                 HorizontalDivider(color = Ink.line)
                 Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Encrypted attachments", color = Ink.dim, style = MaterialTheme.typography.labelLarge)
+                    Text(tr("Encrypted attachments"), color = Ink.dim, style = MaterialTheme.typography.labelLarge)
                     attachments.forEach { a ->
                         Surface(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { viewing = a }, color = Ink.card) {
                             Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -248,7 +257,7 @@ fun NoteScreen(state: AppState, activity: MainActivity, id: String) {
     }
 
     if (addingTag) TagDialog(onDismiss = { addingTag = false }) { t -> draft = draft.copy(tags = draft.tags + t); addingTag = false }
-    if (moving) MoveDialog(state, draft, onDismiss = { moving = false }) { nb ->
+    if (moving) MoveDialog(state, draft.notebook, onDismiss = { moving = false }) { nb ->
         save()
         if (state.attempt { v.moveNote(id, nb) }) {
             saved = v.note(id)
@@ -257,7 +266,7 @@ fun NoteScreen(state: AppState, activity: MainActivity, id: String) {
         }
         moving = false
     }
-    if (sharing) ShareDialog(state, draft) { sharing = false }
+    if (sharing) ShareDialog(state, listOf(id), draft.title.ifBlank { "note" }) { sharing = false }
     viewing?.let { a ->
         AttachmentViewer(state, a, draft.readOnly, onDismiss = { viewing = null }) { attachments = v.attachments(id); viewing = null }
     }
@@ -271,7 +280,7 @@ fun sizeText(b: Long) = when {
 
 @Composable
 private fun ModeButton(icon: ImageVector, label: String, selected: Boolean, onClick: () -> Unit) = Box(
-    Modifier.size(42.dp).clip(RoundedCornerShape(9.dp)).background(if (selected) Color(0xFF3A3A3E) else Color.Transparent).clickable(onClickLabel = label, onClick = onClick),
+    Modifier.size(42.dp).clip(RoundedCornerShape(9.dp)).background(if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent).clickable(onClickLabel = label, onClick = onClick),
     contentAlignment = Alignment.Center,
 ) { Icon(icon, label, Modifier.size(22.dp), tint = if (selected) Ink.text else Ink.dim) }
 
@@ -283,83 +292,40 @@ private fun MetaRow(icon: ImageVector, content: @Composable () -> Unit) = Row(ve
 }
 
 @Composable
-private fun TagDialog(onDismiss: () -> Unit, onAdd: (String) -> Unit) {
+fun TagDialog(onDismiss: () -> Unit, onAdd: (String) -> Unit) {
     var t by remember { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Add tag") },
+        title = { Text(tr("Add tag")) },
         text = {
             androidx.compose.material3.OutlinedTextField(
-                t, { t = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Tag") },
+                t, { t = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(tr("Tag")) },
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { if (t.isNotBlank()) onAdd(t.trim()) }),
             )
         },
-        confirmButton = { TextButton({ onAdd(t.trim()) }, enabled = t.isNotBlank()) { Text("Add") } },
-        dismissButton = { TextButton(onDismiss) { Text("Cancel") } },
+        confirmButton = { TextButton({ onAdd(t.trim()) }, enabled = t.isNotBlank()) { Text(tr("Add")) } },
+        dismissButton = { TextButton(onDismiss) { Text(tr("Cancel")) } },
     )
 }
 
 @Composable
-private fun MoveDialog(state: AppState, note: NoteView, onDismiss: () -> Unit, onMove: (String) -> Unit) = AlertDialog(
+fun MoveDialog(state: AppState, current: String?, onDismiss: () -> Unit, onMove: (String) -> Unit) = AlertDialog(
     onDismissRequest = onDismiss,
-    title = { Text("Move to notebook") },
+    title = { Text(tr("Move to notebook")) },
     text = {
         Column {
             state.notebooks.filter { it.open }.forEach { b ->
                 Row(Modifier.fillMaxWidth().clickable { onMove(b.id) }.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(if (b.protected) Icons.Outlined.Lock else Icons.Outlined.Folder, null, tint = Ink.dim)
                     Spacer(Modifier.width(12.dp))
-                    Text(b.name, fontWeight = if (b.id == note.notebook) FontWeight.Bold else null)
+                    Text(b.name, fontWeight = if (b.id == current) FontWeight.Bold else null)
                 }
             }
-            Text("Locked notebooks must be unlocked first.", color = Ink.dim, style = MaterialTheme.typography.bodySmall)
+            Text(tr("Locked notebooks must be unlocked first."), color = Ink.dim, style = MaterialTheme.typography.bodySmall)
         }
     },
-    confirmButton = { TextButton(onDismiss) { Text("Cancel") } },
+    confirmButton = { TextButton(onDismiss) { Text(tr("Cancel")) } },
 )
-
-/** Seals the note and its files under a password and saves the file wherever the user picks. */
-@Composable
-private fun ShareDialog(state: AppState, note: NoteView, onDismiss: () -> Unit) {
-    val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var pw by remember { mutableStateOf("") }
-    var pw2 by remember { mutableStateOf("") }
-    var error by remember { mutableStateOf<String?>(null) }
-    var busy by remember { mutableStateOf(false) }
-    var sealed by remember { mutableStateOf<ByteArray?>(null) }
-    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
-        val bytes = sealed
-        if (uri != null && bytes != null) runCatching { writeTo(ctx, uri, bytes) }.onFailure { state.message = it.message }
-        onDismiss()
-    }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Share encrypted") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Creates a .gnote file with this note and its attachments, encrypted with a password. Send the file and tell the password another way.", color = Ink.dim)
-                PasswordField(pw, "Share password (8+ characters)") { pw = it }
-                PasswordField(pw2, "Confirm password", ImeAction.Done) { pw2 = it }
-                StrengthMeter(pw)
-                ErrorText(error)
-            }
-        },
-        confirmButton = {
-            TextButton({
-                error = passwordProblem(pw, pw2)
-                if (error == null) scope.launch {
-                    busy = true
-                    bg { state.vault!!.exportNote(note.id, pw) }
-                        .onSuccess { sealed = it; save.launch(note.title.ifBlank { "note" }.replace(Regex("[^\\w -]"), "") + ".gnote") }
-                        .onFailure { error = it.message }
-                    busy = false
-                }
-            }, enabled = !busy) { Text(if (busy) "Encrypting…" else "Save file") }
-        },
-        dismissButton = { TextButton(onDismiss) { Text("Cancel") } },
-    )
-}
 
 /** Shows an attachment from memory: images and (Android 11+) PDFs in-app; anything else can be saved out on request. */
 @Composable
@@ -368,38 +334,38 @@ private fun AttachmentViewer(state: AppState, a: AttachmentView, readOnly: Boole
     val v = state.vault!!
     var data by remember { mutableStateOf<ByteArray?>(null) }
     var confirmExport by remember { mutableStateOf(false) }
-    LaunchedEffect(a.id) { bg { v.attachmentData(a.id) }.onSuccess { data = it }.onFailure { state.message = it.message; onDismiss() } }
+    LaunchedEffect(a.id) { bg { v.attachmentData(a.id) }.onSuccess { data = it }.onFailure { state.message = errorText(it); onDismiss() } }
     DisposableEffect(a.id) { onDispose { data?.fill(0) } }
     val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(a.mime)) { uri ->
         val bytes = data
-        if (uri != null && bytes != null) runCatching { writeTo(ctx, uri, bytes) }.onFailure { state.message = it.message }
+        if (uri != null && bytes != null) runCatching { writeTo(ctx, uri, bytes) }.onFailure { state.message = errorText(it) }
     }
     Dialog(onDismiss, DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize(), color = Ink.bg) {
             Column(Modifier.safeDrawingPadding()) {
                 Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onDismiss) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Close") }
+                    IconButton(onDismiss) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, tr("Close")) }
                     Text(a.name, Modifier.weight(1f), maxLines = 1)
-                    TextButton({ confirmExport = true }) { Text("Save copy") }
+                    TextButton({ confirmExport = true }) { Text(tr("Save copy")) }
                     if (!readOnly) TextButton({ if (state.attempt { v.deleteAttachment(a.id) }) onDeleted() }) {
-                        Text("Delete", color = MaterialTheme.colorScheme.error)
+                        Text(tr("Delete"), color = MaterialTheme.colorScheme.error)
                     }
                 }
                 val bytes = data
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                     when {
-                        bytes == null -> Text("Decrypting…", color = Ink.dim)
+                        bytes == null -> Text(tr("Decrypting…"), color = Ink.dim)
                         a.mime.startsWith("image/") -> {
                             val bmp = remember(bytes) { decodeImage(bytes) }
                             if (bmp != null) Image(bmp.asImageBitmap(), a.name, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
-                            else Text("Can't show this image.", color = Ink.dim)
+                            else Text(tr("Can't show this image."), color = Ink.dim)
                         }
                         a.mime == "application/pdf" && Build.VERSION.SDK_INT >= 30 -> PdfPages(bytes)
                         a.mime.startsWith("text/") && bytes.size < 2 shl 20 -> Text(
                             String(bytes), Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
                             fontFamily = FontFamily.Monospace, fontSize = 14.sp,
                         )
-                        else -> Text("This file type can't be shown inside GhostNotes.\nUse “Save copy” to open it elsewhere.", Modifier.padding(24.dp), color = Ink.dim)
+                        else -> Text(tr("This file type can't be shown inside GhostNotes.\nUse “Save copy” to open it elsewhere."), Modifier.padding(24.dp), color = Ink.dim)
                     }
                 }
             }
@@ -407,10 +373,10 @@ private fun AttachmentViewer(state: AppState, a: AttachmentView, readOnly: Boole
     }
     if (confirmExport) AlertDialog(
         onDismissRequest = { confirmExport = false },
-        title = { Text("Save an unencrypted copy?") },
-        text = { Text("The copy you save is not protected by GhostNotes. Anyone or any app with access to that folder can read it.") },
-        confirmButton = { TextButton({ confirmExport = false; export.launch(a.name) }) { Text("Save copy") } },
-        dismissButton = { TextButton({ confirmExport = false }) { Text("Cancel") } },
+        title = { Text(tr("Save an unencrypted copy?")) },
+        text = { Text(tr("The copy you save is not protected by GhostNotes. Anyone or any app with access to that folder can read it.")) },
+        confirmButton = { TextButton({ confirmExport = false; export.launch(a.name) }) { Text(tr("Save copy")) } },
+        dismissButton = { TextButton({ confirmExport = false }) { Text(tr("Cancel")) } },
     )
 }
 
@@ -419,7 +385,7 @@ private fun PdfPages(bytes: ByteArray) {
     val renderer = remember(bytes) { runCatching { PdfRenderer(memoryFile(bytes)) }.getOrNull() }
     DisposableEffect(renderer) { onDispose { renderer?.close() } }
     if (renderer == null) {
-        Text("Can't open this PDF.", color = Ink.dim)
+        Text(tr("Can't open this PDF."), color = Ink.dim)
         return
     }
     val width = LocalContext.current.resources.displayMetrics.widthPixels

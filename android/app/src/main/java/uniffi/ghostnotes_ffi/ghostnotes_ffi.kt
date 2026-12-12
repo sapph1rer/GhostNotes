@@ -796,6 +796,12 @@ internal interface UniffiForeignFutureCompleteVoid : com.sun.jna.Callback {
 
 
 
+
+
+
+
+
+
 // A JNA Library to expose the extern-C FFI definitions.
 // This is an implementation detail which will be called internally by the public API.
 
@@ -853,12 +859,12 @@ internal interface UniffiLib : Library {
     ): Int
     fun uniffi_ghostnotes_ffi_fn_method_notesvault_export_backup(`ptr`: Pointer,`password`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_ghostnotes_ffi_fn_method_notesvault_export_note(`ptr`: Pointer,`id`: RustBuffer.ByValue,`password`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_ghostnotes_ffi_fn_method_notesvault_export_notes(`ptr`: Pointer,`ids`: RustBuffer.ByValue,`password`: RustBuffer.ByValue,`withFiles`: Byte,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_ghostnotes_ffi_fn_method_notesvault_has_recovery(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
-    fun uniffi_ghostnotes_ffi_fn_method_notesvault_import_note(`ptr`: Pointer,`bytes`: RustBuffer.ByValue,`password`: RustBuffer.ByValue,`notebook`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-    ): RustBuffer.ByValue
+    fun uniffi_ghostnotes_ffi_fn_method_notesvault_import_notes(`ptr`: Pointer,`bytes`: RustBuffer.ByValue,`password`: RustBuffer.ByValue,`notebook`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Int
     fun uniffi_ghostnotes_ffi_fn_method_notesvault_is_unlocked(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
     fun uniffi_ghostnotes_ffi_fn_method_notesvault_lock(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
@@ -889,11 +895,17 @@ internal interface UniffiLib : Library {
     ): Unit
     fun uniffi_ghostnotes_ffi_fn_method_notesvault_unlock_with_recovery(`ptr`: Pointer,`phrase`: RustBuffer.ByValue,`newPassword`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
+    fun uniffi_ghostnotes_ffi_fn_func_decode_qr(`width`: Int,`height`: Int,`rowStride`: Int,`luma`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     fun uniffi_ghostnotes_ffi_fn_func_generate_passphrase(`words`: Int,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_ghostnotes_ffi_fn_func_parse_markdown(`text`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_ghostnotes_ffi_fn_func_password_strength(`password`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    fun uniffi_ghostnotes_ffi_fn_func_qr_codes(`data`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    fun uniffi_ghostnotes_ffi_fn_func_qr_join(`codes`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_ghostnotes_ffi_fn_func_restore_backup(`bytes`: RustBuffer.ByValue,`password`: RustBuffer.ByValue,`path`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -1013,11 +1025,17 @@ internal interface UniffiLib : Library {
     ): Unit
     fun ffi_ghostnotes_ffi_rust_future_complete_void(`handle`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
+    fun uniffi_ghostnotes_ffi_checksum_func_decode_qr(
+    ): Short
     fun uniffi_ghostnotes_ffi_checksum_func_generate_passphrase(
     ): Short
     fun uniffi_ghostnotes_ffi_checksum_func_parse_markdown(
     ): Short
     fun uniffi_ghostnotes_ffi_checksum_func_password_strength(
+    ): Short
+    fun uniffi_ghostnotes_ffi_checksum_func_qr_codes(
+    ): Short
+    fun uniffi_ghostnotes_ffi_checksum_func_qr_join(
     ): Short
     fun uniffi_ghostnotes_ffi_checksum_func_restore_backup(
     ): Short
@@ -1055,11 +1073,11 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_ghostnotes_ffi_checksum_method_notesvault_export_backup(
     ): Short
-    fun uniffi_ghostnotes_ffi_checksum_method_notesvault_export_note(
+    fun uniffi_ghostnotes_ffi_checksum_method_notesvault_export_notes(
     ): Short
     fun uniffi_ghostnotes_ffi_checksum_method_notesvault_has_recovery(
     ): Short
-    fun uniffi_ghostnotes_ffi_checksum_method_notesvault_import_note(
+    fun uniffi_ghostnotes_ffi_checksum_method_notesvault_import_notes(
     ): Short
     fun uniffi_ghostnotes_ffi_checksum_method_notesvault_is_unlocked(
     ): Short
@@ -1112,6 +1130,9 @@ private fun uniffiCheckContractApiVersion(lib: UniffiLib) {
 
 @Suppress("UNUSED_PARAMETER")
 private fun uniffiCheckApiChecksums(lib: UniffiLib) {
+    if (lib.uniffi_ghostnotes_ffi_checksum_func_decode_qr() != 29158.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_ghostnotes_ffi_checksum_func_generate_passphrase() != 36876.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1119,6 +1140,12 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_ghostnotes_ffi_checksum_func_password_strength() != 46956.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_ghostnotes_ffi_checksum_func_qr_codes() != 37482.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_ghostnotes_ffi_checksum_func_qr_join() != 59557.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_ghostnotes_ffi_checksum_func_restore_backup() != 45288.toShort()) {
@@ -1175,13 +1202,13 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_ghostnotes_ffi_checksum_method_notesvault_export_backup() != 62207.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_ghostnotes_ffi_checksum_method_notesvault_export_note() != 48467.toShort()) {
+    if (lib.uniffi_ghostnotes_ffi_checksum_method_notesvault_export_notes() != 13694.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_ghostnotes_ffi_checksum_method_notesvault_has_recovery() != 56703.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_ghostnotes_ffi_checksum_method_notesvault_import_note() != 25726.toShort()) {
+    if (lib.uniffi_ghostnotes_ffi_checksum_method_notesvault_import_notes() != 3189.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_ghostnotes_ffi_checksum_method_notesvault_is_unlocked() != 1241.toShort()) {
@@ -1673,11 +1700,11 @@ public interface NotesVaultInterface {
     
     fun `exportBackup`(`password`: kotlin.String): kotlin.ByteArray
     
-    fun `exportNote`(`id`: kotlin.String, `password`: kotlin.String): kotlin.ByteArray
+    fun `exportNotes`(`ids`: List<kotlin.String>, `password`: kotlin.String, `withFiles`: kotlin.Boolean): kotlin.ByteArray
     
     fun `hasRecovery`(): kotlin.Boolean
     
-    fun `importNote`(`bytes`: kotlin.ByteArray, `password`: kotlin.String, `notebook`: kotlin.String): kotlin.String
+    fun `importNotes`(`bytes`: kotlin.ByteArray, `password`: kotlin.String, `notebook`: kotlin.String): kotlin.UInt
     
     fun `isUnlocked`(): kotlin.Boolean
     
@@ -1994,12 +2021,12 @@ open class NotesVault: Disposable, AutoCloseable, NotesVaultInterface {
     
 
     
-    @Throws(GhostException::class)override fun `exportNote`(`id`: kotlin.String, `password`: kotlin.String): kotlin.ByteArray {
+    @Throws(GhostException::class)override fun `exportNotes`(`ids`: List<kotlin.String>, `password`: kotlin.String, `withFiles`: kotlin.Boolean): kotlin.ByteArray {
             return FfiConverterByteArray.lift(
     callWithPointer {
     uniffiRustCallWithError(GhostException) { _status ->
-    UniffiLib.INSTANCE.uniffi_ghostnotes_ffi_fn_method_notesvault_export_note(
-        it, FfiConverterString.lower(`id`),FfiConverterString.lower(`password`),_status)
+    UniffiLib.INSTANCE.uniffi_ghostnotes_ffi_fn_method_notesvault_export_notes(
+        it, FfiConverterSequenceString.lower(`ids`),FfiConverterString.lower(`password`),FfiConverterBoolean.lower(`withFiles`),_status)
 }
     }
     )
@@ -2020,11 +2047,11 @@ open class NotesVault: Disposable, AutoCloseable, NotesVaultInterface {
     
 
     
-    @Throws(GhostException::class)override fun `importNote`(`bytes`: kotlin.ByteArray, `password`: kotlin.String, `notebook`: kotlin.String): kotlin.String {
-            return FfiConverterString.lift(
+    @Throws(GhostException::class)override fun `importNotes`(`bytes`: kotlin.ByteArray, `password`: kotlin.String, `notebook`: kotlin.String): kotlin.UInt {
+            return FfiConverterUInt.lift(
     callWithPointer {
     uniffiRustCallWithError(GhostException) { _status ->
-    UniffiLib.INSTANCE.uniffi_ghostnotes_ffi_fn_method_notesvault_import_note(
+    UniffiLib.INSTANCE.uniffi_ghostnotes_ffi_fn_method_notesvault_import_notes(
         it, FfiConverterByteArray.lower(`bytes`),FfiConverterString.lower(`password`),FfiConverterString.lower(`notebook`),_status)
 }
     }
@@ -2512,6 +2539,77 @@ public object FfiConverterTypeNotebookView: FfiConverterRustBuffer<NotebookView>
             FfiConverterBoolean.write(value.`protected`, buf)
             FfiConverterBoolean.write(value.`open`, buf)
             FfiConverterUInt.write(value.`notes`, buf)
+    }
+}
+
+
+
+data class QrCode (
+    var `size`: kotlin.UInt, 
+    /**
+     * Row by row, 1 = dark.
+     */
+    var `modules`: kotlin.ByteArray
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeQrCode: FfiConverterRustBuffer<QrCode> {
+    override fun read(buf: ByteBuffer): QrCode {
+        return QrCode(
+            FfiConverterUInt.read(buf),
+            FfiConverterByteArray.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: QrCode) = (
+            FfiConverterUInt.allocationSize(value.`size`) +
+            FfiConverterByteArray.allocationSize(value.`modules`)
+    )
+
+    override fun write(value: QrCode, buf: ByteBuffer) {
+            FfiConverterUInt.write(value.`size`, buf)
+            FfiConverterByteArray.write(value.`modules`, buf)
+    }
+}
+
+
+
+data class QrProgress (
+    var `have`: kotlin.UInt, 
+    var `total`: kotlin.UInt, 
+    var `data`: kotlin.ByteArray?
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeQrProgress: FfiConverterRustBuffer<QrProgress> {
+    override fun read(buf: ByteBuffer): QrProgress {
+        return QrProgress(
+            FfiConverterUInt.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterOptionalByteArray.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: QrProgress) = (
+            FfiConverterUInt.allocationSize(value.`have`) +
+            FfiConverterUInt.allocationSize(value.`total`) +
+            FfiConverterOptionalByteArray.allocationSize(value.`data`)
+    )
+
+    override fun write(value: QrProgress, buf: ByteBuffer) {
+            FfiConverterUInt.write(value.`have`, buf)
+            FfiConverterUInt.write(value.`total`, buf)
+            FfiConverterOptionalByteArray.write(value.`data`, buf)
     }
 }
 
@@ -3019,6 +3117,38 @@ public object FfiConverterOptionalString: FfiConverterRustBuffer<kotlin.String?>
 /**
  * @suppress
  */
+public object FfiConverterOptionalByteArray: FfiConverterRustBuffer<kotlin.ByteArray?> {
+    override fun read(buf: ByteBuffer): kotlin.ByteArray? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterByteArray.read(buf)
+    }
+
+    override fun allocationSize(value: kotlin.ByteArray?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterByteArray.allocationSize(value)
+        }
+    }
+
+    override fun write(value: kotlin.ByteArray?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterByteArray.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterSequenceString: FfiConverterRustBuffer<List<kotlin.String>> {
     override fun read(buf: ByteBuffer): List<kotlin.String> {
         val len = buf.getInt()
@@ -3121,6 +3251,34 @@ public object FfiConverterSequenceTypeNotebookView: FfiConverterRustBuffer<List<
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeNotebookView.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeQrCode: FfiConverterRustBuffer<List<QrCode>> {
+    override fun read(buf: ByteBuffer): List<QrCode> {
+        val len = buf.getInt()
+        return List<QrCode>(len) {
+            FfiConverterTypeQrCode.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<QrCode>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeQrCode.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<QrCode>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeQrCode.write(it, buf)
         }
     }
 }
@@ -3235,7 +3393,19 @@ public object FfiConverterSequenceSequenceSequenceTypeSpan: FfiConverterRustBuff
             FfiConverterSequenceSequenceTypeSpan.write(it, buf)
         }
     }
-} fun `generatePassphrase`(`words`: kotlin.UInt): kotlin.String {
+}
+        /**
+         * Decodes a QR code from an 8-bit greyscale frame (CameraX Y plane, `row_stride` bytes per row).
+         */ fun `decodeQr`(`width`: kotlin.UInt, `height`: kotlin.UInt, `rowStride`: kotlin.UInt, `luma`: kotlin.ByteArray): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_ghostnotes_ffi_fn_func_decode_qr(
+        FfiConverterUInt.lower(`width`),FfiConverterUInt.lower(`height`),FfiConverterUInt.lower(`rowStride`),FfiConverterByteArray.lower(`luma`),_status)
+}
+    )
+    }
+    
+ fun `generatePassphrase`(`words`: kotlin.UInt): kotlin.String {
             return FfiConverterString.lift(
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_ghostnotes_ffi_fn_func_generate_passphrase(
@@ -3258,6 +3428,29 @@ public object FfiConverterSequenceSequenceSequenceTypeSpan: FfiConverterRustBuff
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_ghostnotes_ffi_fn_func_password_strength(
         FfiConverterString.lower(`password`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * A sealed file as a series of QR codes.
+         */
+    @Throws(GhostException::class) fun `qrCodes`(`data`: kotlin.ByteArray): List<QrCode> {
+            return FfiConverterSequenceTypeQrCode.lift(
+    uniffiRustCallWithError(GhostException) { _status ->
+    UniffiLib.INSTANCE.uniffi_ghostnotes_ffi_fn_func_qr_codes(
+        FfiConverterByteArray.lower(`data`),_status)
+}
+    )
+    }
+    
+
+    @Throws(GhostException::class) fun `qrJoin`(`codes`: List<kotlin.String>): QrProgress {
+            return FfiConverterTypeQrProgress.lift(
+    uniffiRustCallWithError(GhostException) { _status ->
+    UniffiLib.INSTANCE.uniffi_ghostnotes_ffi_fn_func_qr_join(
+        FfiConverterSequenceString.lower(`codes`),_status)
 }
     )
     }

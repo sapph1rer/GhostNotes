@@ -12,6 +12,14 @@ import android.view.inputmethod.EditorInfo
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
@@ -54,6 +62,8 @@ sealed interface Pane {
     data class Tag(val name: String) : Pane
 }
 
+enum class ThemeMode(val label: String) { SYSTEM("System"), LIGHT("Light"), DARK("Dark") }
+
 sealed interface Screen {
     data object Home : Screen
     data object Settings : Screen
@@ -77,6 +87,18 @@ class AppState(ctx: Context) {
     var message by mutableStateOf<String?>(null)
     /** A recovery phrase that was just made and must be shown once. */
     var recoveryToShow by mutableStateOf<String?>(null)
+    /** A restore is replacing the vault file. */
+    var busy by mutableStateOf(false)
+
+    var theme by mutableStateOf(runCatching { ThemeMode.valueOf(prefs.getString("theme", "SYSTEM")!!) }.getOrDefault(ThemeMode.SYSTEM))
+        private set
+
+    init {
+        Lang.pref = prefs.getString("lang", "system")!!.takeIf { it in Lang.options } ?: "system"
+    }
+
+    fun setThemeMode(mode: ThemeMode) { theme = mode; prefs.edit().putString("theme", mode.name).apply() }
+    fun setLanguage(option: String) { Lang.pref = option; prefs.edit().putString("lang", option).apply() }
     /** The app is in the background or another window is in front: content is covered. */
     var inactive by mutableStateOf(false)
 
@@ -154,7 +176,7 @@ class AppState(ctx: Context) {
         message = null
         true
     } catch (e: GhostException) {
-        message = e.message
+        message = errorText(e)
         false
     }
 
@@ -180,7 +202,7 @@ class MainActivity : FragmentActivity() {
         // Ignore taps that pass through another app's overlay (tapjacking).
         window.decorView.filterTouchesWhenObscured = true
         setContent {
-            GhostTheme {
+            GhostTheme(state.theme) {
                 IncognitoKeyboard {
                     Box(Modifier.fillMaxSize()) {
                         GhostApp(state, this@MainActivity)
@@ -250,31 +272,43 @@ private fun PrivacyCover() = Box(Modifier.fillMaxSize().background(Ink.bg), cont
     Icon(Icons.Filled.Lock, null, Modifier.size(48.dp), tint = Ink.dim)
 }
 
-/** The palette of the dark design. */
+/** Colour roles used across the app, taken from the active Material theme. */
 object Ink {
-    val bg = Color(0xFF000000)
-    val rail = Color(0xFF0B0B0C)
-    val card = Color(0xFF1C1C1E)
-    val field = Color(0xFF111113)
-    val line = Color(0xFF26262A)
-    val text = Color(0xFFF2F2F2)
-    val dim = Color(0xFF9A9AA0)
+    val bg: Color @Composable get() = MaterialTheme.colorScheme.background
+    val rail: Color @Composable get() = MaterialTheme.colorScheme.surfaceContainerLow
+    val card: Color @Composable get() = MaterialTheme.colorScheme.surfaceContainer
+    val field: Color @Composable get() = MaterialTheme.colorScheme.surfaceContainerHigh
+    val line: Color @Composable get() = MaterialTheme.colorScheme.outlineVariant
+    val text: Color @Composable get() = MaterialTheme.colorScheme.onSurface
+    val dim: Color @Composable get() = MaterialTheme.colorScheme.onSurfaceVariant
+    val accent: Color @Composable get() = MaterialTheme.colorScheme.primary
     val star = Color(0xFFF5B400)
-    val accent = Color(0xFFE9B949)
 }
 
+/** Light or dark, with the phone's wallpaper colours on Android 12+, like GhostAuth. */
 @Composable
-fun GhostTheme(content: @Composable () -> Unit) {
-    val colors = darkColorScheme(
-        primary = Ink.accent, onPrimary = Color.Black,
-        background = Ink.bg, onBackground = Ink.text,
-        surface = Ink.bg, onSurface = Ink.text,
-        surfaceVariant = Ink.card, onSurfaceVariant = Ink.dim,
-        surfaceContainer = Ink.card, surfaceContainerHigh = Ink.card, surfaceContainerHighest = Ink.card,
-        outline = Ink.line, outlineVariant = Ink.line,
-        error = Color(0xFFF28B82),
-    )
+fun GhostTheme(mode: ThemeMode, content: @Composable () -> Unit) {
+    val dark = when (mode) {
+        ThemeMode.SYSTEM -> isSystemInDarkTheme()
+        ThemeMode.LIGHT -> false
+        ThemeMode.DARK -> true
+    }
+    val ctx = LocalContext.current
+    val view = LocalView.current
+    // Status and navigation bar icons follow the app theme, not the system one.
+    SideEffect {
+        val window = (ctx as? android.app.Activity)?.window ?: return@SideEffect
+        WindowCompat.getInsetsController(window, view).apply {
+            isAppearanceLightStatusBars = !dark
+            isAppearanceLightNavigationBars = !dark
+        }
+    }
+    val colors = when {
+        Build.VERSION.SDK_INT >= 31 -> if (dark) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)
+        dark -> darkColorScheme()
+        else -> lightColorScheme()
+    }
     MaterialTheme(colorScheme = colors) {
-        Surface(Modifier.fillMaxSize(), color = Ink.bg, content = content)
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background, content = content)
     }
 }

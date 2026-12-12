@@ -122,7 +122,7 @@ object BiometricKey {
     fun prompt(activity: FragmentActivity, title: String, cipher: Cipher, onSuccess: (Cipher) -> Unit, onError: (String) -> Unit) {
         val callback = object : BiometricPrompt.AuthenticationCallback() {
             override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
-                result.cryptoObject?.cipher?.let(onSuccess) ?: onError("The phone returned no key")
+                result.cryptoObject?.cipher?.let(onSuccess) ?: onError(tr("The phone returned no key"))
             }
 
             override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
@@ -133,10 +133,10 @@ object BiometricKey {
         }
         val info = BiometricPrompt.PromptInfo.Builder()
             .setTitle(title)
-            .setSubtitle("Use your PIN, fingerprint or face")
+            .setSubtitle(tr("Use your PIN, fingerprint or face"))
             .setAllowedAuthenticators(AUTHENTICATORS)
         // A cancel button is not allowed when the screen lock is offered (it has its own).
-        if (AUTHENTICATORS and DEVICE_CREDENTIAL == 0) info.setNegativeButtonText("Use master password")
+        if (AUTHENTICATORS and DEVICE_CREDENTIAL == 0) info.setNegativeButtonText(tr("Use master password"))
         BiometricPrompt(activity, ContextCompat.getMainExecutor(activity), callback)
             .authenticate(info.build(), BiometricPrompt.CryptoObject(cipher))
     }
@@ -144,7 +144,7 @@ object BiometricKey {
     /** Sets up quick unlock if the user wants it and it is not on yet (after setup or a password unlock). */
     fun offerSetup(activity: FragmentActivity, vaultKey: () -> ByteArray, onDone: (String?) -> Unit) {
         if (!wanted(activity) || isEnabled(activity) || !available(activity)) return
-        prompt(activity, "Turn on quick unlock", encryptCipher(), onSuccess = { c ->
+        prompt(activity, tr("Turn on biometric unlock"), encryptCipher(), onSuccess = { c ->
             onDone(runCatching { save(activity, c, vaultKey()) }.exceptionOrNull()?.message)
         }, onError = onDone)
     }

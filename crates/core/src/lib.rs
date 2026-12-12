@@ -3,6 +3,7 @@
 pub mod crypto;
 pub mod files;
 pub mod memlock;
+pub mod qr;
 pub mod recovery;
 pub mod strength;
 pub mod vault;

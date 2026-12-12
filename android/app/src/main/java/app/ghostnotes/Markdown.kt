@@ -48,6 +48,7 @@ import uniffi.ghostnotes_ffi.Span
 import uniffi.ghostnotes_ffi.parseMarkdown
 
 private val codeBg = Color(0xFF16161A)
+private val codeDim = Color(0xFF9A9AA0)
 
 fun spans(list: List<Span>): AnnotatedString = buildAnnotatedString {
     for (s in list) {
@@ -55,9 +56,9 @@ fun spans(list: List<Span>): AnnotatedString = buildAnnotatedString {
             fontWeight = if (s.bold) FontWeight.Bold else null,
             fontStyle = if (s.italic) FontStyle.Italic else null,
             fontFamily = if (s.code) FontFamily.Monospace else null,
-            background = if (s.code) codeBg else Color.Unspecified,
+            background = if (s.code) Color.Gray.copy(alpha = 0.2f) else Color.Unspecified,
             // Links are shown, not opened: GhostNotes has no network and never launches a browser.
-            color = if (s.link != null) Color(0xFF8FC1FF) else Color.Unspecified,
+            color = if (s.link != null) Color(0xFF3B82F6) else Color.Unspecified,
             textDecoration = when {
                 s.strike -> TextDecoration.LineThrough
                 s.link != null -> TextDecoration.Underline
@@ -118,9 +119,9 @@ private fun CodeBlock(lang: String, text: String, clipboardSeconds: Int) {
     val ctx = LocalContext.current
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(codeBg)) {
         Row(Modifier.fillMaxWidth().padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(lang.ifEmpty { "code" }, Modifier.weight(1f), color = Ink.dim, fontSize = 13.sp)
+            Text(lang.ifEmpty { "code" }, Modifier.weight(1f), color = codeDim, fontSize = 13.sp)
             IconButton({ SecureClipboard.copy(ctx, text, clipboardSeconds) }) {
-                Icon(Icons.Outlined.ContentCopy, "Copy code", Modifier.size(18.dp), tint = Ink.dim)
+                Icon(Icons.Outlined.ContentCopy, tr("Copy"), Modifier.size(18.dp), tint = codeDim)
             }
         }
         Text(

@@ -14,6 +14,7 @@ use crate::{from_cbor, to_cbor, Error, Result, Vault};
 
 const BACKUP: &[u8; 8] = b"GNBACK01";
 const SHARE: &[u8; 8] = b"GNSHAR01";
+const BUNDLE: &[u8; 8] = b"GNSHAR02";
 const HEADER: usize = 8 + 12 + 16;
 
 fn seal_file(magic: &[u8; 8], password: &str, plaintext: &[u8]) -> Result<Vec<u8>> {
@@ -66,34 +67,47 @@ impl Vault {
         seal_file(BACKUP, password, &Zeroizing::new(self.snapshot()?))
     }
 
-    /// One note with its attachments, sealed under a password to give to someone else.
-    pub fn export_note(&self, id: &str, password: &str) -> Result<Vec<u8>> {
-        if password.chars().count() < 8 {
-            return Err(Error::Invalid("Use at least 8 characters".into()));
-        }
+    fn shared(&self, id: &str, with_files: bool) -> Result<Shared> {
         let n = self.note(id)?;
-        let files = self
-            .attachments(id)
+        let files = if with_files { self.attachments(id) } else { Vec::new() }
             .into_iter()
             .map(|a| Ok(SharedFile { data: self.attachment_data(&a.id)?.to_vec(), name: a.name, mime: a.mime }))
             .collect::<Result<_>>()?;
-        let s = Shared { title: n.title.clone(), body: n.body.clone(), tags: n.tags.clone(), files };
-        seal_file(SHARE, password, &to_cbor(&s))
+        Ok(Shared { title: n.title.clone(), body: n.body.clone(), tags: n.tags.clone(), files })
     }
 
-    /// Adds a shared note to `notebook` as a new note. Returns its id.
-    pub fn import_note(&mut self, bytes: &[u8], password: &str, notebook: &str) -> Result<String> {
-        let s: Shared = from_cbor(&open_file(SHARE, password, bytes)?)?;
-        let id = self.create_note(notebook)?;
-        let mut n = self.note(&id)?.clone();
-        n.title = s.title.clone();
-        n.body = s.body.clone();
-        n.tags = s.tags.clone();
-        self.save_note(n)?;
-        for f in &s.files {
-            self.add_attachment(&id, &f.name, &f.mime, &f.data)?;
+    /// Notes sealed under a password, to give to someone else or move to another phone.
+    pub fn export_notes(&self, ids: &[String], password: &str, with_files: bool) -> Result<Vec<u8>> {
+        if password.chars().count() < 8 {
+            return Err(Error::Invalid("Use at least 8 characters".into()));
         }
-        Ok(id)
+        let notes: Vec<Shared> = ids.iter().map(|id| self.shared(id, with_files)).collect::<Result<_>>()?;
+        match notes.as_slice() {
+            [] => Err(Error::NotFound),
+            [one] => seal_file(SHARE, password, &to_cbor(one)),
+            _ => seal_file(BUNDLE, password, &to_cbor(&notes)),
+        }
+    }
+
+    /// Adds every note in a shared file to `notebook` as new notes. Returns how many.
+    pub fn import_notes(&mut self, bytes: &[u8], password: &str, notebook: &str) -> Result<u32> {
+        let notes: Vec<Shared> = if bytes.starts_with(BUNDLE) {
+            from_cbor(&open_file(BUNDLE, password, bytes)?)?
+        } else {
+            vec![from_cbor(&open_file(SHARE, password, bytes)?)?]
+        };
+        for s in &notes {
+            let id = self.create_note(notebook)?;
+            let mut n = self.note(&id)?.clone();
+            n.title = s.title.clone();
+            n.body = s.body.clone();
+            n.tags = s.tags.clone();
+            self.save_note(n)?;
+            for f in &s.files {
+                self.add_attachment(&id, &f.name, &f.mime, &f.data)?;
+            }
+        }
+        Ok(notes.len() as u32)
     }
 }
 
@@ -142,12 +156,18 @@ mod tests {
         assert!(verify_backup(&bad, "master").is_err(), "header is authenticated");
         assert_eq!(verify_backup(&bak, "master").unwrap().0, Counts { notebooks: 1, protected: 0, notes: 1, attachments: 1 });
 
-        let shared = v.export_note(&id, "share-pass").unwrap();
-        assert!(v.export_note(&id, "short").is_err());
-        assert!(matches!(v.import_note(&shared, "wrong-pass", &nb), Err(Error::Decrypt)));
-        let copy = v.import_note(&shared, "share-pass", &nb).unwrap();
+        let shared = v.export_notes(std::slice::from_ref(&id), "share-pass", true).unwrap();
+        assert!(v.export_notes(std::slice::from_ref(&id), "short", true).is_err());
+        assert!(matches!(v.import_notes(&shared, "wrong-pass", &nb), Err(Error::Decrypt)));
+        assert_eq!(v.import_notes(&shared, "share-pass", &nb).unwrap(), 1);
+        let copy = v.notes().find(|n| n.id != id).unwrap().id.clone();
         assert_eq!(v.note(&copy).unwrap().body, "1234-5678");
         assert_eq!(v.attachments(&copy).len(), 1);
+
+        let both = v.export_notes(&[id.clone(), copy.clone()], "share-pass", false).unwrap();
+        assert_eq!(v.import_notes(&both, "share-pass", &nb).unwrap(), 2);
+        assert_eq!(v.notes().count(), 4);
+        assert_eq!(v.notes().map(|n| v.attachments(&n.id).len()).sum::<usize>(), 2, "no files without with_files");
 
         v.delete_note(&id).unwrap();
         drop(v);
