@@ -63,7 +63,7 @@ import uniffi.ghostnotes_ffi.NotesVault
 import uniffi.ghostnotes_ffi.restoreBackup
 import uniffi.ghostnotes_ffi.verifyBackup
 
-private const val VERSION = "0.1.0"
+private const val VERSION = "0.2.0"
 
 /** A dialog that asks for one password, runs `work` off the main thread and reports errors in place. */
 private class PasswordAsk(val title: String, val text: String, val confirm: String, val work: (String) -> Unit)
