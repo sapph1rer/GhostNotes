@@ -267,7 +267,7 @@ private fun RecoveryDialog(state: AppState, vault: NotesVault, onDismiss: () -> 
         title = { Text(tr("Recover your vault")) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(tr("Type your 24 words, then choose a new master password."), color = Ink.dim)
+                Text(tr("Type your recovery words, then choose a new master password."), color = Ink.dim)
                 OutlinedTextField(
                     phrase, { phrase = it }, Modifier.fillMaxWidth(), label = { Text(tr("Recovery phrase")) }, minLines = 3,
                     keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Password),
@@ -295,23 +295,3 @@ private fun RecoveryDialog(state: AppState, vault: NotesVault, onDismiss: () -> 
 }
 
 /** Shows a new recovery phrase once, numbered, so it can be written down. */
-@Composable
-fun RecoveryPhraseDialog(phrase: String, onDone: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = {},
-        title = { Text(tr("Your recovery phrase")) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    tr("Write these on paper and keep them safe. They are shown only once."),
-                    color = Ink.dim,
-                )
-                Text(
-                    phrase.split(' ').mapIndexed { i, w -> "${i + 1}. $w" }.chunked(2).joinToString("\n") { it.joinToString("    ") },
-                    style = MaterialTheme.typography.bodyLarge, color = Ink.text,
-                )
-            }
-        },
-        confirmButton = { Button(onDone) { Text(tr("I wrote it down")) } },
-    )
-}

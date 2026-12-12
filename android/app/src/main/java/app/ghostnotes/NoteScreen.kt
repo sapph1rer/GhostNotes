@@ -215,7 +215,8 @@ fun NoteScreen(state: AppState, activity: MainActivity, id: String) {
             HorizontalDivider(color = Ink.line)
             Box(Modifier.padding(20.dp)) {
                 if (editing) {
-                    val bodyStyle = TextStyle(color = Ink.text, fontSize = 16.sp, lineHeight = 25.sp, fontFamily = FontFamily.Monospace)
+                    // Same type as the preview, so switching doesn't reflow the note.
+                    val bodyStyle = TextStyle(color = Ink.text, fontSize = 17.sp, lineHeight = 27.sp)
                     BasicTextField(
                         draft.body, { draft = draft.copy(body = it) }, Modifier.fillMaxWidth().heightIn(min = 300.dp),
                         textStyle = bodyStyle, cursorBrush = SolidColor(Ink.accent),

@@ -355,7 +355,7 @@ impl Vault {
         self.set_password(new)
     }
 
-    /// A new 24-word recovery phrase that opens the vault if the master password is forgotten. Shown once;
+    /// A new recovery phrase that opens the vault if the master password is forgotten. Shown once;
     /// only a copy of the DEK sealed under it is stored. Replaces any older phrase.
     /// Notebooks with their own password still need that password.
     pub fn create_recovery(&self) -> Result<Zeroizing<String>> {

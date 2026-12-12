@@ -19,6 +19,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -39,6 +40,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import uniffi.ghostnotes_ffi.QrCode
@@ -103,35 +106,29 @@ fun ShareDialog(state: AppState, ids: List<String>, fileName: String, onDismiss:
 
 /** Cycles through the codes so the other phone can just keep its camera on the screen. */
 @Composable
-private fun QrShowDialog(codes: List<QrCode>, onDismiss: () -> Unit) {
+private fun QrShowDialog(codes: List<QrCode>, onDismiss: () -> Unit) = Dialog(onDismiss, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
     var i by remember { mutableIntStateOf(0) }
-    var paused by remember { mutableStateOf(false) }
-    LaunchedEffect(paused) {
-        while (!paused && codes.size > 1) {
+    var auto by remember { mutableStateOf(true) }
+    LaunchedEffect(auto) {
+        while (auto && codes.size > 1) {
             delay(900)
             i = (i + 1) % codes.size
         }
     }
-    AlertDialog(
-        // Not dismissed by a stray tap: the codes take a while to make.
-        onDismissRequest = {},
-        title = { Text(tr("Scan with the other phone")) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                QrImage(codes[i])
-                if (codes.size > 1) {
-                    LinearProgressIndicator({ (i + 1f) / codes.size }, Modifier.fillMaxWidth())
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        TextButton({ paused = true; i = (i + codes.size - 1) % codes.size }) { Text("‹") }
-                        TextButton({ paused = !paused }) { Text(tr("Code %d of %d", i + 1, codes.size)) }
-                        TextButton({ paused = true; i = (i + 1) % codes.size }) { Text("›") }
-                    }
-                }
-                Text(tr("Settings › Scan QR code. Then enter the share password."), color = Ink.dim)
+    BackScaffold(tr("Export as QR codes"), onDismiss) {
+        Text(tr("On the other phone open GhostNotes, tap the scan icon and point it here. Then enter the share password."), style = MaterialTheme.typography.bodyLarge)
+        QrImage(codes[i])
+        if (codes.size > 1) {
+            LinearProgressIndicator({ (i + 1f) / codes.size }, Modifier.fillMaxWidth())
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                OutlinedButton({ auto = false; i = (i + codes.size - 1) % codes.size }) { Text(tr("Previous")) }
+                Text(tr("%d of %d", i + 1, codes.size), style = MaterialTheme.typography.titleMedium)
+                Button({ auto = false; i = (i + 1) % codes.size }) { Text(tr("Next")) }
             }
-        },
-        confirmButton = { TextButton(onDismiss) { Text(tr("Done")) } },
-    )
+            if (!auto) TextButton({ auto = true }, Modifier.fillMaxWidth()) { Text(tr("Play automatically")) }
+        }
+        Button(onDismiss, Modifier.fillMaxWidth()) { Text(tr("Done")) }
+    }
 }
 
 /** Always black on white with a quiet border, whatever the theme. */

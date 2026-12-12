@@ -16,7 +16,7 @@ android/      Kotlin + Jetpack Compose app
 - Tags, starred notes, trash, sort, private search (runs only over notes decrypted in memory)
 - Encrypted attachments (images, PDF, any file up to 64 MB). Images and PDFs (Android 11+) open in-app from memory; saving a plain copy needs a confirmation
 - Biometric unlock through BiometricPrompt + Android Keystore (StrongBox when present)
-- 24-word recovery phrase, shown once
+- 12-word recovery phrase, shown once (24-word phrases from earlier builds still work)
 - Encrypted backup export, backup test (decrypts every note and file) and restore
 - Encrypted sharing of one or many notes, as a password-protected `.gnote` file or a series of QR codes (text only) scanned with the camera
 - Press and hold to select notes, then star, tag, move, share or trash them together

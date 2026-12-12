@@ -23,6 +23,7 @@ import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.PhonelinkLock
+import androidx.compose.material.icons.outlined.QrCode2
 import androidx.compose.material.icons.outlined.QrCodeScanner
 import androidx.compose.material.icons.outlined.Restore
 import androidx.compose.material.icons.outlined.ScreenshotMonitor
@@ -54,6 +55,8 @@ import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.launch
 import uniffi.ghostnotes_ffi.BackupReport
+import uniffi.ghostnotes_ffi.NoteFilter
+import uniffi.ghostnotes_ffi.SortBy
 import uniffi.ghostnotes_ffi.NotesVault
 import uniffi.ghostnotes_ffi.restoreBackup
 import uniffi.ghostnotes_ffi.verifyBackup
@@ -80,6 +83,7 @@ fun SettingsScreen(state: AppState, activity: MainActivity) {
     var pendingBytes by remember { mutableStateOf<ByteArray?>(null) }
     var report by remember { mutableStateOf<Pair<BackupReport, (() -> Unit)?>?>(null) }
     var scanning by remember { mutableStateOf(false) }
+    var sending by remember { mutableStateOf<List<String>?>(null) }
     var received by remember { mutableStateOf<ByteArray?>(null) }
     BackHandler { state.screen = Screen.Home }
 
@@ -158,7 +162,7 @@ fun SettingsScreen(state: AppState, activity: MainActivity) {
             fun newPhrase() {
                 confirm = Confirm(
                     tr("Recovery phrase"),
-                    tr("24 words are shown once. Anyone who has them can open your vault. A new phrase cancels the old one."),
+                    tr("12 words are shown once. A new phrase cancels the old one."),
                     tr("Show phrase"), false,
                 ) { state.attempt { state.recoveryToShow = v.createRecovery(); hasRecovery = true } }
             }
@@ -201,6 +205,10 @@ fun SettingsScreen(state: AppState, activity: MainActivity) {
             })
             SettingRow(Icons.Outlined.FactCheck, tr("Test a backup"), tr("Check that a backup can be restored"), onClick = { testBackup.launch(arrayOf("*/*")) })
             SettingRow(Icons.Outlined.Restore, tr("Restore from backup"), tr("Replaces everything in this vault"), onClick = { restore.launch(arrayOf("*/*")) })
+            SettingRow(Icons.Outlined.QrCode2, tr("Export as QR codes"), tr("Move your notes to another phone. No file is saved."), onClick = {
+                val ids = v.notes(NoteFilter(null, null, false, false, "", SortBy.UPDATED)).map { it.id }
+                if (ids.isEmpty()) state.message = tr("There are no notes to export.") else sending = ids
+            })
             SettingRow(Icons.Outlined.QrCodeScanner, tr("Scan QR code"), tr("Receive notes from another phone"), onClick = { scanning = true })
             SettingRow(Icons.Outlined.Download, tr("Import shared notes"), tr("Open a .gnote file"), onClick = { importNote.launch(arrayOf("*/*")) })
         }
@@ -260,6 +268,7 @@ fun SettingsScreen(state: AppState, activity: MainActivity) {
         null -> {}
     }
     if (scanning) ScanDialog({ scanning = false }) { scanning = false; received = it }
+    sending?.let { ShareDialog(state, it, "notes") { sending = null } }
     received?.let { ImportDialog(state, it) { received = null } }
     ask?.let { a -> PasswordAskDialog(a) { ask = null } }
     confirm?.let { c ->

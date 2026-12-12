@@ -21,13 +21,11 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.outlined.DeleteForever
 import androidx.compose.material.icons.outlined.Restore
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -161,8 +159,6 @@ fun HomeScreen(state: AppState, activity: MainActivity) {
         VerticalDivider(color = Ink.line)
         Column(Modifier.weight(1f).fillMaxHeight()) {
             Row(Modifier.padding(start = 18.dp, top = 16.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Image(painterResource(R.drawable.logo), null, Modifier.size(32.dp))
-                Spacer(Modifier.width(10.dp))
                 Text("GhostNotes", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Ink.text)
             }
             Box(Modifier.fillMaxWidth().height(1.dp).background(Ink.line))

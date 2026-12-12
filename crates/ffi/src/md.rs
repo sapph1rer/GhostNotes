@@ -112,8 +112,8 @@ pub fn parse(src: &str) -> Vec<MdBlock> {
             Event::End(TagEnd::Link) => style.link = None,
             Event::Code(t) => spans.push(Span { text: t.to_string(), code: true, ..style.clone() }),
             Event::Text(t) | Event::Html(t) | Event::InlineHtml(t) => spans.push(Span { text: t.to_string(), ..style.clone() }),
-            Event::SoftBreak => spans.push(Span { text: " ".into(), ..style.clone() }),
-            Event::HardBreak => spans.push(Span { text: "\n".into(), ..style.clone() }),
+            // A note keeps its lines as typed, unlike web Markdown.
+            Event::SoftBreak | Event::HardBreak => spans.push(Span { text: "\n".into(), ..style.clone() }),
             _ => {}
         }
     }
@@ -144,6 +144,12 @@ mod tests {
         assert_eq!((rows.len(), text(&rows[1][1])), (2, "2".into()));
         assert!(matches!(&b[7], MdBlock::Paragraph { quote: true, .. }));
         assert_eq!(b[8], MdBlock::Rule);
+    }
+
+    #[test]
+    fn keeps_line_breaks() {
+        let MdBlock::Paragraph { spans, .. } = &parse("mail : a\npass : b")[0] else { panic!() };
+        assert_eq!(text(spans), "mail : a\npass : b");
     }
 
     #[test]

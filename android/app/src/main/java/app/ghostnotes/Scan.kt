@@ -1,6 +1,22 @@
 package app.ghostnotes
 
 import android.Manifest
+import android.content.Context
+import android.graphics.BitmapFactory
+import android.net.Uri
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.camera.core.Camera
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.filled.FlashlightOff
+import androidx.compose.material.icons.filled.FlashlightOn
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.graphics.vector.ImageVector
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -72,6 +88,9 @@ fun ScanDialog(onDismiss: () -> Unit, onData: (ByteArray) -> Unit) = Dialog(onDi
     // Touched on the main thread only.
     val seen = remember { mutableSetOf<String>() }
     var done by remember { mutableStateOf(false) }
+    var camera by remember { mutableStateOf<Camera?>(null) }
+    var torch by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     val executor = remember { Executors.newSingleThreadExecutor() }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted = it }
     LaunchedEffect(Unit) { if (!granted) permission.launch(Manifest.permission.CAMERA) }
@@ -94,6 +113,15 @@ fun ScanDialog(onDismiss: () -> Unit, onData: (ByteArray) -> Unit) = Dialog(onDi
         }.onFailure {
             seen.remove(text)
             status = tr("This QR code isn't from GhostNotes, or belongs to another share.")
+        }
+    }
+
+    // A share in several codes takes several pictures.
+    val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { uris ->
+        if (uris.isNotEmpty()) scope.launch {
+            val texts = withContext(Dispatchers.Default) { uris.mapNotNull { runCatching { decodeImageQr(ctx, it) }.getOrNull() } }
+            if (texts.isEmpty()) status = tr("No QR code found in that picture.")
+            texts.forEach(::onCode)
         }
     }
 
@@ -124,7 +152,7 @@ fun ScanDialog(onDismiss: () -> Unit, onData: (ByteArray) -> Unit) = Dialog(onDi
                     }
                     future.get().run {
                         unbindAll()
-                        bindToLifecycle(owner, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis)
+                        camera = bindToLifecycle(owner, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis)
                     }
                 }, ContextCompat.getMainExecutor(c))
                 view
@@ -144,13 +172,55 @@ fun ScanDialog(onDismiss: () -> Unit, onData: (ByteArray) -> Unit) = Dialog(onDi
             IconButton(onDismiss) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, tr("Back"), tint = Color.White) }
             Text(tr("Scan QR code"), color = Color.White, style = MaterialTheme.typography.titleLarge)
         }
-        if (granted) Surface(
-            shape = RoundedCornerShape(50), color = Color.Black.copy(alpha = 0.6f),
-            modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(start = 24.dp, end = 24.dp, bottom = 48.dp),
+        Column(
+            Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(start = 24.dp, end = 24.dp, bottom = 32.dp),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
-            Text(status, Modifier.padding(horizontal = 20.dp, vertical = 12.dp), color = Color.White, textAlign = TextAlign.Center)
+            Surface(shape = RoundedCornerShape(50), color = Color.Black.copy(alpha = 0.6f)) {
+                Text(status, Modifier.padding(horizontal = 20.dp, vertical = 12.dp), color = Color.White, textAlign = TextAlign.Center)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(40.dp)) {
+                RoundButton(Icons.Filled.Image, tr("From photo")) {
+                    gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                }
+                if (camera?.cameraInfo?.hasFlashUnit() == true) {
+                    RoundButton(if (torch) Icons.Filled.FlashlightOn else Icons.Filled.FlashlightOff, if (torch) tr("Light off") else tr("Light on")) {
+                        torch = !torch
+                        camera?.cameraControl?.enableTorch(torch)
+                    }
+                }
+            }
         }
     }
+}
+
+@Composable
+private fun RoundButton(icon: ImageVector, label: String, onClick: () -> Unit) =
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        FilledTonalIconButton(
+            onClick = onClick, modifier = Modifier.size(56.dp),
+            colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = Color.White.copy(alpha = 0.18f), contentColor = Color.White),
+        ) { Icon(icon, label) }
+        Text(label, color = Color.White, style = MaterialTheme.typography.labelMedium)
+    }
+
+/** Greyscale pixels of a picked picture, scaled down so large photos decode fast. */
+private fun decodeImageQr(ctx: Context, uri: Uri): String? {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    ctx.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+    var sample = 1
+    while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 2000) sample *= 2
+    val bmp = ctx.contentResolver.openInputStream(uri)?.use {
+        BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
+    } ?: return null
+    val (w, h) = bmp.width to bmp.height
+    val px = IntArray(w * h).also { bmp.getPixels(it, 0, w, 0, 0, w, h) }
+    bmp.recycle()
+    val luma = ByteArray(w * h) { i ->
+        val p = px[i]
+        (((p shr 16 and 0xFF) * 299 + (p shr 8 and 0xFF) * 587 + (p and 0xFF) * 114) / 1000).toByte()
+    }
+    return decodeQr(w.toUInt(), h.toUInt(), w.toUInt(), luma)
 }
 
 @Composable
