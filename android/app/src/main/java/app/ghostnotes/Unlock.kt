@@ -229,9 +229,15 @@ fun UnlockScreen(state: AppState, activity: FragmentActivity) {
         if (pw.isEmpty()) return
         scope.launch {
             busy = true
+            val duress = runCatching { vault.hasDuress() }.getOrDefault(false)
             bg { vault.unlock(pw) }
                 .onSuccess {
                     pw = ""
+                    // The duress password replaced the vault: drop what belonged to the old one, silently.
+                    if (duress && !vault.hasDuress()) {
+                        BiometricKey.reset(activity)
+                        state.changeBackupFolder(null)
+                    }
                     state.onUnlocked()
                     BiometricKey.offerSetup(activity, { vault.dataKey() }) { e -> if (e != null) state.message = e }
                 }
@@ -252,7 +258,7 @@ fun UnlockScreen(state: AppState, activity: FragmentActivity) {
         if (quick) OutlinedButton(::quickUnlock, Modifier.fillMaxWidth().height(52.dp)) {
             Icon(Icons.Filled.Fingerprint, null)
             Spacer(Modifier.size(8.dp))
-            Text(tr("Use biometrics"))
+            Text(tr("Use screen lock or biometrics"))
         }
         TextButton({ recovering = true }) { Text(tr("Forgot it? Use your recovery phrase")) }
     }

@@ -286,8 +286,27 @@ impl NotesVault {
         Ok(self.v().check_password(&password)?)
     }
 
-    pub fn change_password(&self, old: String, new: String) -> R<()> {
-        Ok(self.v().change_password(&old, &new)?)
+    pub fn set_duress(&self, password: Option<String>) -> R<()> {
+        let password = password.map(Zeroizing::new);
+        Ok(self.v().set_duress(password.as_ref().map(|p| p.as_str()))?)
+    }
+    pub fn has_duress(&self) -> R<bool> {
+        Ok(self.v().has_duress()?)
+    }
+    pub fn enable_auto_backup(&self, password: String) -> R<()> {
+        Ok(self.v().enable_auto_backup(&Zeroizing::new(password))?)
+    }
+    pub fn disable_auto_backup(&self) -> R<()> {
+        Ok(self.v().disable_auto_backup()?)
+    }
+    pub fn has_auto_backup(&self) -> R<bool> {
+        Ok(self.v().has_auto_backup()?)
+    }
+    pub fn auto_backup(&self) -> R<Vec<u8>> {
+        Ok(self.v().auto_backup()?)
+    }
+    pub fn change_password(&self, old: String, new: String) -> R<Option<String>> {
+        Ok(self.v().change_password(&old, &new)?.map(|p| p.to_string()))
     }
 
     pub fn create_recovery(&self) -> R<String> {

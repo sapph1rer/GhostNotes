@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Backup
+import androidx.compose.material.icons.outlined.Warning
 import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.FactCheck
@@ -68,7 +70,7 @@ private class PasswordAsk(val title: String, val text: String, val confirm: Stri
 
 private class Confirm(val title: String, val text: String, val button: String, val danger: Boolean, val run: () -> Unit)
 
-private enum class Sheet { Language, About, Security, ChangePassword, Export, Import }
+private enum class Sheet { Language, About, Security, ChangePassword, Export, Import, Duress }
 
 @Composable
 private fun ChoiceDialog(title: String, onDismiss: () -> Unit, options: @Composable () -> Unit) = AlertDialog(
@@ -86,6 +88,8 @@ fun SettingsScreen(state: AppState, activity: MainActivity) {
     var quick by remember { mutableStateOf(BiometricKey.isEnabled(activity)) }
     var hasRecovery by remember { mutableStateOf(runCatching { v.hasRecovery() }.getOrDefault(false)) }
     var sheet by remember { mutableStateOf<Sheet?>(null) }
+    var duress by remember { mutableStateOf(runCatching { v.hasDuress() }.getOrDefault(false)) }
+    var autoBackup by remember { mutableStateOf(state.backupFolder != null && runCatching { v.hasAutoBackup() }.getOrDefault(false)) }
     var ask by remember { mutableStateOf<PasswordAsk?>(null) }
     var confirm by remember { mutableStateOf<Confirm?>(null) }
     var pendingBytes by remember { mutableStateOf<ByteArray?>(null) }
@@ -138,9 +142,34 @@ fun SettingsScreen(state: AppState, activity: MainActivity) {
         }
     }
 
-    // One "file" choice for both kinds: a vault backup says so in its first bytes.
-    val importFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        read(uri) { if (it.size > 8 && it.decodeToString(0, 8) == "GNBACK01") restore(it) else received = it }
+    // One "file" choice for every kind: a vault backup says so in its first bytes, text by its name.
+    val importFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isEmpty()) return@rememberLauncherForActivityResult
+        runCatching { uris.map { readPicked(ctx, it) } }.onFailure { state.message = errorText(it) }.onSuccess { files ->
+            val first = files.first()
+            if (files.all { isTextNote(it.name) }) {
+                if (state.attempt { importTextNotes(state, v, files) }) state.message = tr("%d notes imported.", files.size)
+            } else if (files.size > 1) state.message = tr("Choose one backup or shared file at a time.")
+            else if (first.bytes.size > 8 && first.bytes.decodeToString(0, 8) == "GNBACK01") restore(first.bytes)
+            else received = first.bytes
+        }
+    }
+
+    val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        ask = PasswordAsk(tr("Automatic backup"), tr("Enter your master password. Backups open with it."), tr("Turn on")) { pw ->
+            v.enableAutoBackup(pw)
+            scope.launch {
+                runCatching {
+                    ctx.contentResolver.takePersistableUriPermission(
+                        uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+                    )
+                }
+                state.changeBackupFolder(uri.toString())
+                autoBackup = true
+                state.backupNow()
+            }
+        }
     }
 
     fun exportFile() {
@@ -160,7 +189,8 @@ fun SettingsScreen(state: AppState, activity: MainActivity) {
 
     BackScaffold(tr("Settings"), { state.screen = Screen.Home }) {
         Section(tr("Security")) {
-            val canQuick = BiometricKey.available(activity) || quick
+            // Asked again on coming back, in case a screen lock was just set in the system settings.
+            val lockReady = remember(state.inactive) { BiometricKey.available(activity) }
             fun setQuick(on: Boolean) {
                 if (!on) {
                     BiometricKey.disable(activity)
@@ -170,10 +200,13 @@ fun SettingsScreen(state: AppState, activity: MainActivity) {
                 }, onError = { state.message = it })
             }
             SettingRow(
-                Icons.Outlined.Fingerprint, tr("Biometric unlock"),
-                if (BiometricKey.available(activity)) tr("Fingerprint, face or screen lock") else tr("Set a screen lock on this phone first"),
-                trailing = { Switch(quick, ::setQuick, enabled = canQuick) },
-                onClick = { if (canQuick) setQuick(!quick) },
+                Icons.Outlined.Fingerprint, tr("Screen lock & biometrics"),
+                if (lockReady) tr("Unlock with PIN, pattern, fingerprint or face") else tr("No screen lock on this phone. Tap to set one up."),
+                trailing = { Switch(quick, ::setQuick, enabled = lockReady || quick) },
+                onClick = {
+                    if (lockReady || quick) setQuick(!quick)
+                    else activity.startActivity(android.content.Intent(android.provider.Settings.ACTION_SECURITY_SETTINGS))
+                },
             )
             SettingRow(Icons.Outlined.Timer, tr("Auto-lock"), tr("After leaving the app"))
             Segmented(listOf(0, 1, 5, 15), state.autoLockMinutes, { if (it == 0) tr("Now") else tr("%d min", it) }, state::setAutoLock)
@@ -183,6 +216,14 @@ fun SettingsScreen(state: AppState, activity: MainActivity) {
                 onClick = { state.changeLockOnScreenOff(!state.lockOnScreenOff) },
             )
             SettingRow(Icons.Outlined.Key, tr("Change master password"), onClick = { sheet = Sheet.ChangePassword })
+            fun setDuress(on: Boolean) {
+                if (on) sheet = Sheet.Duress else if (state.attempt { v.setDuress(null) }) duress = false
+            }
+            SettingRow(
+                Icons.Outlined.Warning, tr("Duress password"), tr("A second password that erases everything"),
+                trailing = { Switch(duress, ::setDuress) },
+                onClick = { setDuress(!duress) },
+            )
             fun newPhrase() {
                 confirm = Confirm(
                     tr("Recovery phrase"),
@@ -227,6 +268,22 @@ fun SettingsScreen(state: AppState, activity: MainActivity) {
             SettingRow(Icons.Outlined.Upload, tr("Export"), tr("To a file or QR codes"), onClick = { sheet = Sheet.Export })
             SettingRow(Icons.Outlined.Download, tr("Import"), tr("From a file or a QR scan"), onClick = { sheet = Sheet.Import })
             SettingRow(Icons.Outlined.FactCheck, tr("Test a backup"), tr("Check that a backup can be restored"), onClick = { testBackup.launch(arrayOf("*/*")) })
+            fun setAuto(on: Boolean) {
+                if (on) pickFolder.launch(null) else if (state.attempt { v.disableAutoBackup() }) {
+                    state.changeBackupFolder(null)
+                    autoBackup = false
+                }
+            }
+            SettingRow(
+                Icons.Outlined.Backup, tr("Automatic backup"),
+                when {
+                    !autoBackup -> tr("Encrypted copies in a folder you choose")
+                    state.lastBackup == 0L -> tr("On. Saved when the app locks.")
+                    else -> tr("Last backup: %s", java.text.DateFormat.getDateTimeInstance().format(Date(state.lastBackup)))
+                },
+                trailing = { Switch(autoBackup, ::setAuto) },
+                onClick = { setAuto(!autoBackup) },
+            )
         }
         Section(tr("About")) {
             SettingRow(Icons.Outlined.Info, tr("About GhostNotes"), tr("Version %s", VERSION), onClick = { sheet = Sheet.About })
@@ -288,7 +345,17 @@ fun SettingsScreen(state: AppState, activity: MainActivity) {
             SettingRow(Icons.Outlined.InsertDriveFile, tr("File"), tr("A backup or shared notes"), onClick = { sheet = null; importFile.launch(arrayOf("*/*")) })
             SettingRow(Icons.Outlined.QrCodeScanner, tr("Scan QR code"), tr("Receive notes from another phone"), onClick = { sheet = null; scanning = true })
         }
-        Sheet.ChangePassword -> ChangePasswordDialog(v) { ok -> sheet = null; if (ok) state.message = tr("Master password changed.") }
+        Sheet.ChangePassword -> ChangePasswordDialog(v, { sheet = null }) { phrase ->
+            sheet = null
+            // The data key changed, so the Keystore copy of the old one is useless.
+            BiometricKey.reset(activity)
+            val wasQuick = quick
+            quick = false
+            state.recoveryToShow = phrase
+            state.message = tr("Master password changed.") + if (wasQuick) " " + tr("Turn biometric unlock on again.") else ""
+            state.backupNow()
+        }
+        Sheet.Duress -> DuressDialog(v) { on -> sheet = null; if (on) duress = true }
         null -> {}
     }
     if (scanning) ScanDialog({ scanning = false }) { scanning = false; received = it }
@@ -359,7 +426,7 @@ private fun PasswordAskDialog(a: PasswordAsk, onDismiss: () -> Unit) {
 }
 
 @Composable
-private fun ChangePasswordDialog(v: NotesVault, onDone: (Boolean) -> Unit) {
+private fun ChangePasswordDialog(v: NotesVault, onCancel: () -> Unit, onDone: (String?) -> Unit) {
     var old by remember { mutableStateOf("") }
     var pw by remember { mutableStateOf("") }
     var pw2 by remember { mutableStateOf("") }
@@ -367,7 +434,8 @@ private fun ChangePasswordDialog(v: NotesVault, onDone: (Boolean) -> Unit) {
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     AlertDialog(
-        onDismissRequest = { onDone(false) },
+        // Keys are being replaced while busy; closing now would lose the new recovery phrase.
+        onDismissRequest = { if (!busy) onCancel() },
         title = { Text(tr("Change master password")) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -383,10 +451,51 @@ private fun ChangePasswordDialog(v: NotesVault, onDone: (Boolean) -> Unit) {
                 error = passwordProblem(pw, pw2)
                 if (error == null) scope.launch {
                     busy = true
-                    bg { v.changePassword(old, pw) }.onSuccess { onDone(true) }.onFailure { error = errorText(it) }
+                    bg { v.changePassword(old, pw) }.onSuccess(onDone).onFailure { error = errorText(it) }
                     busy = false
                 }
             }, enabled = !busy) { Text(if (busy) tr("Working…") else tr("Change")) }
+        },
+        dismissButton = { TextButton(onCancel, enabled = !busy) { Text(tr("Cancel")) } },
+    )
+}
+
+@Composable
+private fun DuressDialog(v: NotesVault, onDone: (Boolean) -> Unit) {
+    var master by remember { mutableStateOf("") }
+    var pw by remember { mutableStateOf("") }
+    var pw2 by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    AlertDialog(
+        onDismissRequest = { onDone(false) },
+        title = { Text(tr("Duress password")) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    tr("Typing this password on the lock screen permanently erases every note and opens an empty vault. Backups you saved elsewhere are not touched. Screen lock and biometric unlock do not trigger it."),
+                    color = MaterialTheme.colorScheme.error,
+                )
+                PasswordField(master, tr("Master password")) { master = it }
+                PasswordField(pw, tr("Duress password (8+ characters)")) { pw = it }
+                PasswordField(pw2, tr("Confirm duress password"), ImeAction.Done) { pw2 = it }
+                ErrorText(error)
+            }
+        },
+        confirmButton = {
+            TextButton({
+                error = when {
+                    pw.length < 8 -> tr("Use at least 8 characters.")
+                    pw != pw2 -> tr("Passwords do not match.")
+                    else -> null
+                }
+                if (error == null) scope.launch {
+                    busy = true
+                    bg { v.checkPassword(master); v.setDuress(pw) }.onSuccess { onDone(true) }.onFailure { error = errorText(it) }
+                    busy = false
+                }
+            }, enabled = !busy) { Text(if (busy) tr("Working…") else tr("Turn on")) }
         },
         dismissButton = { TextButton({ onDone(false) }) { Text(tr("Cancel")) } },
     )

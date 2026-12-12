@@ -67,6 +67,33 @@ impl Vault {
         seal_file(BACKUP, password, &Zeroizing::new(self.snapshot()?))
     }
 
+    /// Stores a key derived from the master password (never the password), so backups can be written
+    /// without asking again. They open exactly like a manual backup.
+    pub fn enable_auto_backup(&self, password: &str) -> Result<()> {
+        self.check_password(password)?;
+        let salt = random::<16>();
+        let kdf = KdfParams::calibrate();
+        let key = derive_key(password, &salt, kdf)?;
+        let slot = Zeroizing::new([kdf.to_bytes().as_slice(), &salt, &*key].concat());
+        self.set_auto_backup_slot(Some(&slot))
+    }
+
+    pub fn disable_auto_backup(&self) -> Result<()> {
+        self.set_auto_backup_slot(None)
+    }
+
+    pub fn auto_backup(&mut self) -> Result<Vec<u8>> {
+        let slot = self.auto_backup_slot()?;
+        if slot.len() != HEADER - 8 + 32 {
+            return Err(Error::Format);
+        }
+        let (params, key) = slot.split_at(HEADER - 8);
+        let mut out = [BACKUP.as_slice(), params].concat();
+        let ct = seal(&*crypto::key_from_slice(key)?, &Zeroizing::new(self.snapshot()?), &out);
+        out.extend(ct);
+        Ok(out)
+    }
+
     fn shared(&self, id: &str, with_files: bool) -> Result<Shared> {
         let n = self.note(id)?;
         let files = if with_files { self.attachments(id) } else { Vec::new() }

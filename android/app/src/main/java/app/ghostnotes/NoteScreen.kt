@@ -57,6 +57,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -213,6 +214,13 @@ fun NoteScreen(state: AppState, activity: MainActivity, id: String) {
                 }
             }
             HorizontalDivider(color = Ink.line)
+            if (editing && draft.title.isEmpty() && draft.body.isEmpty()) {
+                FlowRow(Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TEMPLATES.forEach { t ->
+                        AssistChip({ draft = draft.copy(title = tr(t.name), body = t.body()) }, { Text(tr(t.name)) })
+                    }
+                }
+            }
             Box(Modifier.padding(20.dp)) {
                 if (editing) {
                     // Same type as the preview, so switching doesn't reflow the note.

@@ -60,6 +60,8 @@ c42d41cbbc6790810ed8c123957877dc5fa15fd9e2037663c4c7488d9d90058b
 - Markdown editor and preview: headings, emphasis, tables, highlighted code blocks, checklists you can tick
 - Attachments up to 64 MB each, encrypted; images and PDFs (Android 11+) open inside the app
 - Read-only notes
+- Templates for Wi-Fi, logins, cards, recovery codes and checklists
+- Import `.md` and `.txt` files from other apps
 
 ### Organising
 - Notebooks, tags, stars, sorting and a trash bin
@@ -67,12 +69,14 @@ c42d41cbbc6790810ed8c123957877dc5fa15fd9e2037663c4c7488d9d90058b
 - Search over notes decrypted in memory; no index is written to disk
 
 ### Locking
-- Unlock with the master password, or with fingerprint, face or screen lock
+- Unlock with the master password, or with your screen lock (PIN, pattern, password; Android 11+), fingerprint or face. Face unlock works only where the phone rates it "strong"
+- **Duress password:** typed at the lock screen, it erases everything and opens an empty vault
 - A separate password for any notebook
 - Auto-lock, lock when the screen turns off, and a one-tap lock button
 - Copied note text is marked sensitive and cleared after 15 to 60 seconds
 
 ### Backup and sharing
+- Automatic encrypted backup to a folder you choose, keeping the last 7 days
 - Encrypted backup file, with a **backup test** that decrypts every note and file without restoring
 - Restore replaces the vault only after the backup's password has been checked
 - Send selected notes as a password-protected `.gnote` file
@@ -93,7 +97,8 @@ master password ── Argon2id ──> key-encryption key ──> data key ─�
 | Encryption | AES-256-GCM with a fresh nonce on every write, bound to its row, so records can't be swapped |
 | Locked notebooks | The notebook key is wrapped only by that notebook's password, which cannot be recovered |
 | Recovery and biometrics | Each holds its own encrypted copy of the data key; the biometric copy is protected by Android Keystore |
-| Wrong passwords | 5 free attempts, then a wait that doubles from 30 seconds up to 1 hour |
+| Wrong passwords | 5 free attempts, then a wait that doubles from 30 seconds up to 1 hour. Moving the clock forward does not shorten it |
+| Password change | Replaces the data key and notebook keys and issues a new recovery phrase |
 | Memory | Keys are wiped on lock and kept out of swap where the system allows |
 | Screen | Screenshots and screen recording are blocked unless you allow them |
 | Android | No cloud backup or device transfer, no autofill, overlay protection, keyboard asked not to learn |
@@ -103,7 +108,8 @@ master password ── Argon2id ──> key-encryption key ──> data key ─�
 - **GhostNotes has not had an independent security audit.**
 - Someone who copies the vault file can keep guessing the password, whatever the app's wait says. A long password is your real protection.
 - The vault file reveals how many records it holds and roughly how large they are, not what they say.
-- Changing the master password does not replace the data key, so an old copy of the vault still opens with the old password.
+- Changing the master password cannot reach copies made earlier: an old backup still opens with the old password.
+- The duress password does not protect you if someone can unlock with your fingerprint, face or screen lock. It also does not touch backups stored elsewhere.
 - Android and your keyboard keep copies of typed text that GhostNotes cannot wipe.
 - A rooted or infected device can get past these protections.
 

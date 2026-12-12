@@ -131,6 +131,37 @@ class AppState(ctx: Context) {
         else activity.window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
     }
 
+    var backupFolder by mutableStateOf(prefs.getString("backup_folder", null))
+        private set
+    var lastBackup by mutableStateOf(prefs.getLong("backup_at", 0))
+        private set
+    private val backupWriter = java.util.concurrent.Executors.newSingleThreadExecutor()
+
+    fun changeBackupFolder(uri: String?) {
+        backupFolder = uri
+        lastBackup = 0
+        prefs.edit().putString("backup_folder", uri).remove("backup_at").apply()
+    }
+
+    /**
+     * Writes an encrypted backup to the chosen folder if the vault changed since the last one.
+     * The vault says whether it is on, so a vault emptied by the duress password never overwrites real backups.
+     */
+    fun backupNow() {
+        val tree = backupFolder ?: return
+        val v = vault?.takeIf { unlocked } ?: return
+        if (File(path).lastModified() <= lastBackup) return
+        val at = System.currentTimeMillis()
+        // shortcut: the whole vault is built in memory; stream it if vaults with large attachments run out.
+        val bytes = runCatching { if (v.hasAutoBackup()) v.autoBackup() else null }.getOrNull() ?: return
+        backupWriter.execute {
+            runCatching { AutoBackup.write(app, android.net.Uri.parse(tree), bytes) }.onSuccess {
+                prefs.edit().putLong("backup_at", at).apply()
+                Handler(Looper.getMainLooper()).post { lastBackup = at }
+            }
+        }
+    }
+
     fun refresh() {
         val v = vault?.takeIf { unlocked } ?: return
         notebooks = v.notebooks()
@@ -166,6 +197,7 @@ class AppState(ctx: Context) {
      * A lock while the app is away keeps the clipboard, or nothing could be pasted elsewhere.
      */
     fun lock(clearClipboard: Boolean = true) {
+        backupNow() // while the keys are still here
         vault?.lock()
         unlocked = false
         screen = Screen.Home
@@ -185,6 +217,9 @@ class AppState(ctx: Context) {
         message = null
         true
     } catch (e: GhostException) {
+        message = errorText(e)
+        false
+    } catch (e: IllegalArgumentException) {
         message = errorText(e)
         false
     }

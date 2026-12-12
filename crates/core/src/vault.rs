@@ -246,6 +246,33 @@ impl Vault {
         self.conn.query_row("SELECT v FROM meta WHERE k = ?1", [k], |r| r.get(0)).optional()?.ok_or(Error::Format)
     }
 
+    fn has_meta(&self, k: &str) -> Result<bool> {
+        Ok(self.conn.query_row("SELECT 1 FROM meta WHERE k = ?1", [k], |_| Ok(())).optional()?.is_some())
+    }
+
+    /// Key material for automatic backups, readable only while unlocked.
+    pub(crate) fn auto_backup_slot(&self) -> Result<Zeroizing<Vec<u8>>> {
+        crypto::open(&self.un()?.key, &self.meta("autobackup")?, b"autobackup")
+    }
+
+    pub(crate) fn set_auto_backup_slot(&self, slot: Option<&[u8]>) -> Result<()> {
+        match slot {
+            Some(s) => {
+                let sealed = seal(&self.un()?.key, s, b"autobackup");
+                self.conn.execute("INSERT OR REPLACE INTO meta VALUES('autobackup', ?1)", [sealed])?;
+            }
+            None => {
+                self.un()?;
+                self.conn.execute("DELETE FROM meta WHERE k = 'autobackup'", [])?;
+            }
+        }
+        Ok(())
+    }
+
+    pub fn has_auto_backup(&self) -> Result<bool> {
+        self.has_meta("autobackup")
+    }
+
     /// The DEK, if `password` is the master password.
     pub(crate) fn password_key(&self, password: &str) -> Result<Key> {
         let kek = derive_key(password, &self.meta("salt")?, KdfParams::from_bytes(&self.meta("kdf")?)?)?;
@@ -268,13 +295,14 @@ impl Vault {
         Ok(())
     }
 
-    /// Wrong master passwords so far, and the unix time of the last one.
-    fn failures(&self) -> Result<(u32, u64)> {
+    /// Wrong master passwords so far, and when the last one was: unix seconds and seconds since boot.
+    fn failures(&self) -> Result<(u32, u64, Option<u64>)> {
         let v: Option<Vec<u8>> = self.conn.query_row("SELECT v FROM meta WHERE k = 'fails'", [], |r| r.get(0)).optional()?;
-        Ok(match v.as_deref().and_then(|b| b.try_into().ok()) {
-            Some::<[u8; 12]>(b) => (u32::from_le_bytes(b[..4].try_into().unwrap()), u64::from_le_bytes(b[4..].try_into().unwrap())),
-            None => (0, 0),
-        })
+        let v = v.unwrap_or_default();
+        let u = |i: usize| v.get(i..i + 8).map(|b| u64::from_le_bytes(b.try_into().unwrap()));
+        let n = v.get(..4).map(|b| u32::from_le_bytes(b.try_into().unwrap())).unwrap_or(0);
+        // Records written before 0.2 have no boot time.
+        Ok((n, u(4).unwrap_or(0), u(12)))
     }
 
     pub fn failed_attempts(&self) -> Result<u32> {
@@ -282,12 +310,10 @@ impl Vault {
     }
 
     /// Seconds before the master password may be tried again: none for the first 5 misses,
-    /// then 30 s doubling up to an hour. Turning the clock back restarts the wait.
+    /// then 30 s doubling up to an hour.
     pub fn unlock_wait(&self) -> Result<u64> {
-        let (n, last) = self.failures()?;
-        let delay = if n < 5 { 0 } else { (30u64 << (n - 5).min(7)).min(3600) };
-        let now = (now_ms() / 1000) as u64;
-        Ok(if now < last { delay } else { (last + delay).saturating_sub(now) })
+        let (n, wall, boot) = self.failures()?;
+        Ok(wait_left(n, wall, boot, (now_ms() / 1000) as u64, crate::memlock::boot_secs()))
     }
 
     pub fn unlock(&mut self, password: &str) -> Result<()> {
@@ -297,14 +323,67 @@ impl Vault {
         }
         match self.password_key(password) {
             Ok(key) => self.unlock_with_key(&*key),
+            Err(Error::Decrypt) if self.is_duress(password)? => self.duress_reset(password),
             Err(Error::Decrypt) => {
                 let mut rec = (self.failures()?.0 + 1).to_le_bytes().to_vec();
                 rec.extend(((now_ms() / 1000) as u64).to_le_bytes());
+                rec.extend(crate::memlock::boot_secs().to_le_bytes());
                 self.conn.execute("INSERT OR REPLACE INTO meta VALUES('fails', ?1)", [rec])?;
                 Err(Error::Decrypt)
             }
             Err(e) => Err(e),
         }
+    }
+
+    // ---- duress password ----
+
+    /// A second password that, typed at the lock screen, erases everything and opens an empty vault.
+    /// Stored as a sealed marker under its own Argon2id key. None turns it off.
+    pub fn set_duress(&self, password: Option<&str>) -> Result<()> {
+        self.un()?;
+        let Some(pw) = password else {
+            self.conn.execute("DELETE FROM meta WHERE k = 'duress'", [])?;
+            return Ok(());
+        };
+        if pw.is_empty() {
+            return Err(Error::Invalid("Enter a password".into()));
+        }
+        if self.password_key(pw).is_ok() {
+            return Err(Error::Invalid("The duress password must be different from the master password".into()));
+        }
+        let salt = random::<16>();
+        let key = derive_key(pw, &salt, KdfParams::DEFAULT)?;
+        let rec = [salt.as_slice(), &seal(&key, b"duress", b"duress")].concat();
+        self.conn.execute("INSERT OR REPLACE INTO meta VALUES('duress', ?1)", [rec])?;
+        Ok(())
+    }
+
+    pub fn has_duress(&self) -> Result<bool> {
+        self.has_meta("duress")
+    }
+
+    fn is_duress(&self, password: &str) -> Result<bool> {
+        let Ok(rec) = self.meta("duress") else { return Ok(false) };
+        if rec.len() <= 16 {
+            return Ok(false);
+        }
+        let key = derive_key(password, &rec[..16], KdfParams::DEFAULT)?;
+        Ok(crypto::open(&key, &rec[16..], b"duress").is_ok())
+    }
+
+    /// Deletes every row (secure_delete zeroes them, VACUUM drops the pages), then starts a new vault
+    /// whose master password is the duress password.
+    fn duress_reset(&mut self, password: &str) -> Result<()> {
+        self.unlocked = None;
+        self.conn.execute_batch(
+            "BEGIN; DELETE FROM attachments; DELETE FROM notes; DELETE FROM notebooks; DELETE FROM meta; COMMIT; VACUUM;",
+        )?;
+        let key = random_key();
+        self.conn.execute("INSERT INTO meta VALUES('check', ?1)", [seal(&key, CHECK, b"check")])?;
+        self.unlocked = Some(Unlocked::new(key));
+        self.set_password(password)?;
+        self.create_notebook("Notes", None)?;
+        Ok(())
     }
 
     /// Unlock with the DEK (biometric quick unlock keeps a Keystore-wrapped copy).
@@ -354,10 +433,68 @@ impl Vault {
         self.password_key(password).map(drop)
     }
 
-    pub fn change_password(&mut self, old: &str, new: &str) -> Result<()> {
+    /// Sets a new master password and replaces the data key and every notebook key it protects, so an old
+    /// copy of the vault plus the old password opens nothing written from now on. Notebooks with their own
+    /// password keep their key: the master password never protected it. Returns a new recovery phrase if
+    /// there was one (the old one is cancelled). Biometric copies of the old key stop working.
+    pub fn change_password(&mut self, old: &str, new: &str) -> Result<Option<Zeroizing<String>>> {
         self.un()?;
         self.password_key(old)?;
-        self.set_password(new)
+        if new.is_empty() {
+            return Err(Error::Invalid("Enter a password".into()));
+        }
+        if self.is_duress(new)? {
+            return Err(Error::Invalid("The duress password must be different from the master password".into()));
+        }
+        let phrase = if self.has_recovery()? { Some(crate::recovery::generate()) } else { None };
+        let auto = self.has_auto_backup()?;
+        let salt = random::<16>();
+        let params = KdfParams::calibrate();
+        let kek = derive_key(new, &salt, params)?;
+        let dek = SecretKey::new(random_key());
+
+        let u = self.unlocked.as_ref().ok_or(Error::Locked)?;
+        let tx = self.conn.unchecked_transaction()?;
+        let mut books = Vec::new();
+        for (id, book) in &u.books {
+            let mut rec = book.rec.clone();
+            let mut new_key = None;
+            if let Some(wrapped) = &rec.key_dek {
+                let from = SecretKey::new(key_from_slice(&crypto::open(&u.key, wrapped, &aad(&["nk", id]))?)?);
+                let to = SecretKey::new(random_key());
+                rekey_book(&tx, id, &from, &to)?;
+                rec.key_dek = Some(seal(&dek, &*to, &aad(&["nk", id])));
+                new_key = Some(to);
+            }
+            let data = seal(&dek, &to_cbor(&rec), &aad(&["nb", id]));
+            tx.execute("UPDATE notebooks SET data = ?2 WHERE id = ?1", params![id, data])?;
+            books.push((id.clone(), rec, new_key));
+        }
+        tx.execute(
+            "INSERT OR REPLACE INTO meta VALUES('check', ?1), ('salt', ?2), ('kdf', ?3), ('wrapped_key', ?4)",
+            params![seal(&dek, CHECK, b"check"), salt.as_slice(), params.to_bytes().as_slice(), seal(&kek, &*dek, b"dek")],
+        )?;
+        if let Some(p) = &phrase {
+            let rk = crate::recovery::key(p).expect("a generated phrase always parses");
+            tx.execute("INSERT OR REPLACE INTO meta VALUES('recovery', ?1)", [seal(&rk, &*dek, b"recovery")])?;
+        }
+        tx.execute("DELETE FROM meta WHERE k = 'autobackup'", [])?;
+        tx.commit()?;
+
+        let u = self.un_mut()?;
+        u.key = dek;
+        for (id, rec, new_key) in books {
+            if let Some(book) = u.books.get_mut(&id) {
+                book.rec = rec;
+                if new_key.is_some() {
+                    book.key = new_key;
+                }
+            }
+        }
+        if auto {
+            self.enable_auto_backup(new)?;
+        }
+        Ok(phrase)
     }
 
     /// A new recovery phrase that opens the vault if the master password is forgotten. Shown once;
@@ -371,7 +508,7 @@ impl Vault {
     }
 
     pub fn has_recovery(&self) -> Result<bool> {
-        Ok(self.conn.query_row("SELECT 1 FROM meta WHERE k = 'recovery'", [], |r| r.get::<_, i32>(0)).optional()?.is_some())
+        self.has_meta("recovery")
     }
 
     pub fn remove_recovery(&self) -> Result<()> {
@@ -691,6 +828,42 @@ fn load_book(conn: &Connection, u: &mut Unlocked, id: &str, nk: SecretKey) -> Re
     Ok(())
 }
 
+/// Seconds still to wait. Both clocks must agree that the time has passed, so moving the wall clock
+/// forward does not help. After a reboot, time since boot is all the monotonic clock can vouch for.
+fn wait_left(misses: u32, wall: u64, boot: Option<u64>, now_wall: u64, now_boot: u64) -> u64 {
+    if misses < 5 {
+        return 0;
+    }
+    let delay = (30u64 << (misses - 5).min(7)).min(3600);
+    let mut passed = now_wall.saturating_sub(wall);
+    if let Some(boot) = boot {
+        passed = passed.min(now_boot.checked_sub(boot).unwrap_or(now_boot));
+    }
+    delay.saturating_sub(passed)
+}
+
+/// Re-encrypts a notebook's notes and attachments under a new key, one row at a time.
+fn rekey_book(conn: &Connection, id: &str, from: &[u8; 32], to: &[u8; 32]) -> Result<()> {
+    let column = |sql: &str, arg: &str| -> Result<Vec<String>> {
+        let mut stmt = conn.prepare(sql)?;
+        let rows = stmt.query_map([arg], |r| r.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    };
+    let reseal = |blob: &[u8], ad: &[u8]| -> Result<Vec<u8>> { Ok(seal(to, &crypto::open(from, blob, ad)?, ad)) };
+    for note in column("SELECT id FROM notes WHERE notebook = ?1", id)? {
+        let data: Vec<u8> = conn.query_row("SELECT data FROM notes WHERE id = ?1", [&note], |r| r.get(0))?;
+        conn.execute("UPDATE notes SET data = ?2 WHERE id = ?1", params![note, reseal(&data, &note_aad(&note, id))?])?;
+        for att in column("SELECT id FROM attachments WHERE note = ?1", &note)? {
+            let (meta, data): (Vec<u8>, Vec<u8>) =
+                conn.query_row("SELECT meta, data FROM attachments WHERE id = ?1", [&att], |r| Ok((r.get(0)?, r.get(1)?)))?;
+            let meta = reseal(&meta, &aad(&["am", &att, &note]))?;
+            let data = reseal(&data, &aad(&["ad", &att, &note]))?;
+            conn.execute("UPDATE attachments SET meta = ?2, data = ?3 WHERE id = ?1", params![att, meta, data])?;
+        }
+    }
+    Ok(())
+}
+
 /// secure_delete zeroes freed pages, so a deleted note's old (encrypted) row does not linger in the file.
 fn open_db(path: &Path) -> Result<Connection> {
     let conn = Connection::open(path)?;
@@ -777,8 +950,7 @@ mod tests {
         v.change_password("correct horse", "new pw").unwrap();
         v.lock();
         assert!(v.notes().next().is_none() && v.notebooks().is_empty());
-        v.unlock_with_key(&*quick).unwrap();
-        v.lock();
+        assert!(v.unlock_with_key(&*quick).is_err(), "a password change retires the old data key");
         assert!(v.unlock("correct horse").is_err());
         v.unlock("new pw").unwrap();
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
@@ -807,5 +979,67 @@ mod tests {
         v.unlock_with_key(&*dek).unwrap();
         assert_eq!(v.failed_attempts().unwrap(), 0, "biometric unlock clears the count");
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn password_change_replaces_every_key() {
+        let path = tmp("rekey");
+        let mut v = Vault::create(&path, "first pw").unwrap();
+        let main = v.notebooks()[0].id.clone();
+        let locked = v.create_notebook("Diary", Some("diary-pw")).unwrap();
+        let id = v.create_note(&main).unwrap();
+        let d = v.create_note(&locked).unwrap();
+        let att = v.add_attachment(&id, "f.txt", "text/plain", b"file").unwrap();
+        let old_phrase = v.create_recovery().unwrap();
+        v.enable_auto_backup("first pw").unwrap();
+        let old_dek = v.data_key().unwrap();
+        let old_nk = Zeroizing::new(**v.book_key(&main).unwrap());
+
+        let phrase = v.change_password("first pw", "second pw").unwrap().expect("a new phrase");
+        assert_ne!(*phrase, *old_phrase);
+        assert_eq!(&**v.attachment_data(&att.id).unwrap(), b"file");
+        v.lock();
+        assert!(v.unlock_with_key(&*old_dek).is_err(), "old data key is dead");
+        assert!(v.unlock_with_recovery(&old_phrase, "x").is_err());
+        v.unlock("second pw").unwrap();
+        assert_ne!(**v.book_key(&main).unwrap(), *old_nk, "notebook key replaced");
+        assert!(v.note(&id).is_ok());
+        v.open_notebook(&locked, "diary-pw").unwrap();
+        assert!(v.note(&d).is_ok());
+        let auto = v.auto_backup().unwrap();
+        assert!(crate::files::verify_backup(&auto, "second pw").is_ok(), "auto backup follows the password");
+        v.lock();
+        v.unlock_with_recovery(&phrase, "third pw").unwrap();
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn duress_password_erases_and_opens_empty() {
+        let path = tmp("duress");
+        let mut v = Vault::create(&path, "real pw").unwrap();
+        let main = v.notebooks()[0].id.clone();
+        v.create_note(&main).unwrap();
+        v.create_recovery().unwrap();
+        v.enable_auto_backup("real pw").unwrap();
+        assert!(v.set_duress(Some("real pw")).is_err(), "must differ");
+        v.set_duress(Some("duress pw")).unwrap();
+        assert!(v.change_password("real pw", "duress pw").is_err());
+        v.lock();
+        v.unlock("duress pw").unwrap();
+        assert!(v.notes().next().is_none() && v.notebooks().len() == 1);
+        assert!(!v.has_duress().unwrap() && !v.has_recovery().unwrap() && !v.has_auto_backup().unwrap());
+        v.lock();
+        assert!(v.unlock("real pw").is_err(), "the old vault is gone");
+        v.unlock("duress pw").unwrap();
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn moving_the_clock_does_not_skip_the_wait() {
+        assert_eq!(wait_left(4, 100, Some(50), 100, 50), 0);
+        assert_eq!(wait_left(5, 100, Some(50), 110, 60), 20);
+        assert_eq!(wait_left(5, 100, Some(50), 9_999, 60), 20, "wall clock moved forward");
+        assert_eq!(wait_left(5, 100, Some(5_000), 9_999, 10), 20, "after a reboot");
+        assert_eq!(wait_left(5, 100, None, 130, 0), 0, "old record");
     }
 }

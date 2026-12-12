@@ -804,6 +804,18 @@ internal interface UniffiForeignFutureCompleteVoid : com.sun.jna.Callback {
 
 
 
+
+
+
+
+
+
+
+
+
+
+
+
 // A JNA Library to expose the extern-C FFI definitions.
 // This is an implementation detail which will be called internally by the public API.
 
@@ -839,8 +851,10 @@ internal interface UniffiLib : Library {
     ): RustBuffer.ByValue
     fun uniffi_ghostnotes_ffi_fn_method_notesvault_attachments(`ptr`: Pointer,`note`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    fun uniffi_ghostnotes_ffi_fn_method_notesvault_auto_backup(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     fun uniffi_ghostnotes_ffi_fn_method_notesvault_change_password(`ptr`: Pointer,`old`: RustBuffer.ByValue,`new`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-    ): Unit
+    ): RustBuffer.ByValue
     fun uniffi_ghostnotes_ffi_fn_method_notesvault_check_password(`ptr`: Pointer,`password`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     fun uniffi_ghostnotes_ffi_fn_method_notesvault_close_notebook(`ptr`: Pointer,`id`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -859,12 +873,20 @@ internal interface UniffiLib : Library {
     ): Unit
     fun uniffi_ghostnotes_ffi_fn_method_notesvault_delete_notebook(`ptr`: Pointer,`id`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
+    fun uniffi_ghostnotes_ffi_fn_method_notesvault_disable_auto_backup(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
     fun uniffi_ghostnotes_ffi_fn_method_notesvault_empty_trash(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Int
+    fun uniffi_ghostnotes_ffi_fn_method_notesvault_enable_auto_backup(`ptr`: Pointer,`password`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
     fun uniffi_ghostnotes_ffi_fn_method_notesvault_export_backup(`ptr`: Pointer,`password`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_ghostnotes_ffi_fn_method_notesvault_export_notes(`ptr`: Pointer,`ids`: RustBuffer.ByValue,`password`: RustBuffer.ByValue,`withFiles`: Byte,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    fun uniffi_ghostnotes_ffi_fn_method_notesvault_has_auto_backup(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+    ): Byte
+    fun uniffi_ghostnotes_ffi_fn_method_notesvault_has_duress(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+    ): Byte
     fun uniffi_ghostnotes_ffi_fn_method_notesvault_has_recovery(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
     fun uniffi_ghostnotes_ffi_fn_method_notesvault_import_notes(`ptr`: Pointer,`bytes`: RustBuffer.ByValue,`password`: RustBuffer.ByValue,`notebook`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -889,6 +911,8 @@ internal interface UniffiLib : Library {
     ): Unit
     fun uniffi_ghostnotes_ffi_fn_method_notesvault_save_note(`ptr`: Pointer,`note`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    fun uniffi_ghostnotes_ffi_fn_method_notesvault_set_duress(`ptr`: Pointer,`password`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
     fun uniffi_ghostnotes_ffi_fn_method_notesvault_set_notebook_password(`ptr`: Pointer,`id`: RustBuffer.ByValue,`password`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     fun uniffi_ghostnotes_ffi_fn_method_notesvault_unlock(`ptr`: Pointer,`password`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -1055,6 +1079,8 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_ghostnotes_ffi_checksum_method_notesvault_attachments(
     ): Short
+    fun uniffi_ghostnotes_ffi_checksum_method_notesvault_auto_backup(
+    ): Short
     fun uniffi_ghostnotes_ffi_checksum_method_notesvault_change_password(
     ): Short
     fun uniffi_ghostnotes_ffi_checksum_method_notesvault_check_password(
@@ -1075,11 +1101,19 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_ghostnotes_ffi_checksum_method_notesvault_delete_notebook(
     ): Short
+    fun uniffi_ghostnotes_ffi_checksum_method_notesvault_disable_auto_backup(
+    ): Short
     fun uniffi_ghostnotes_ffi_checksum_method_notesvault_empty_trash(
+    ): Short
+    fun uniffi_ghostnotes_ffi_checksum_method_notesvault_enable_auto_backup(
     ): Short
     fun uniffi_ghostnotes_ffi_checksum_method_notesvault_export_backup(
     ): Short
     fun uniffi_ghostnotes_ffi_checksum_method_notesvault_export_notes(
+    ): Short
+    fun uniffi_ghostnotes_ffi_checksum_method_notesvault_has_auto_backup(
+    ): Short
+    fun uniffi_ghostnotes_ffi_checksum_method_notesvault_has_duress(
     ): Short
     fun uniffi_ghostnotes_ffi_checksum_method_notesvault_has_recovery(
     ): Short
@@ -1104,6 +1138,8 @@ internal interface UniffiLib : Library {
     fun uniffi_ghostnotes_ffi_checksum_method_notesvault_rename_notebook(
     ): Short
     fun uniffi_ghostnotes_ffi_checksum_method_notesvault_save_note(
+    ): Short
+    fun uniffi_ghostnotes_ffi_checksum_method_notesvault_set_duress(
     ): Short
     fun uniffi_ghostnotes_ffi_checksum_method_notesvault_set_notebook_password(
     ): Short
@@ -1175,7 +1211,10 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_ghostnotes_ffi_checksum_method_notesvault_attachments() != 33602.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_ghostnotes_ffi_checksum_method_notesvault_change_password() != 52869.toShort()) {
+    if (lib.uniffi_ghostnotes_ffi_checksum_method_notesvault_auto_backup() != 41867.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_ghostnotes_ffi_checksum_method_notesvault_change_password() != 26220.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_ghostnotes_ffi_checksum_method_notesvault_check_password() != 32699.toShort()) {
@@ -1205,13 +1244,25 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_ghostnotes_ffi_checksum_method_notesvault_delete_notebook() != 37183.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_ghostnotes_ffi_checksum_method_notesvault_disable_auto_backup() != 6813.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_ghostnotes_ffi_checksum_method_notesvault_empty_trash() != 36645.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_ghostnotes_ffi_checksum_method_notesvault_enable_auto_backup() != 54719.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_ghostnotes_ffi_checksum_method_notesvault_export_backup() != 62207.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_ghostnotes_ffi_checksum_method_notesvault_export_notes() != 13694.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_ghostnotes_ffi_checksum_method_notesvault_has_auto_backup() != 8327.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_ghostnotes_ffi_checksum_method_notesvault_has_duress() != 40329.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_ghostnotes_ffi_checksum_method_notesvault_has_recovery() != 56703.toShort()) {
@@ -1248,6 +1299,9 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_ghostnotes_ffi_checksum_method_notesvault_save_note() != 31424.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_ghostnotes_ffi_checksum_method_notesvault_set_duress() != 47412.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_ghostnotes_ffi_checksum_method_notesvault_set_notebook_password() != 1196.toShort()) {
@@ -1684,7 +1738,9 @@ public interface NotesVaultInterface {
     
     fun `attachments`(`note`: kotlin.String): List<AttachmentView>
     
-    fun `changePassword`(`old`: kotlin.String, `new`: kotlin.String)
+    fun `autoBackup`(): kotlin.ByteArray
+    
+    fun `changePassword`(`old`: kotlin.String, `new`: kotlin.String): kotlin.String?
     
     fun `checkPassword`(`password`: kotlin.String)
     
@@ -1707,11 +1763,19 @@ public interface NotesVaultInterface {
     
     fun `deleteNotebook`(`id`: kotlin.String)
     
+    fun `disableAutoBackup`()
+    
     fun `emptyTrash`(): kotlin.UInt
+    
+    fun `enableAutoBackup`(`password`: kotlin.String)
     
     fun `exportBackup`(`password`: kotlin.String): kotlin.ByteArray
     
     fun `exportNotes`(`ids`: List<kotlin.String>, `password`: kotlin.String, `withFiles`: kotlin.Boolean): kotlin.ByteArray
+    
+    fun `hasAutoBackup`(): kotlin.Boolean
+    
+    fun `hasDuress`(): kotlin.Boolean
     
     fun `hasRecovery`(): kotlin.Boolean
     
@@ -1742,6 +1806,8 @@ public interface NotesVaultInterface {
      * Saves title, body, tags and flags; returns the note as stored.
      */
     fun `saveNote`(`note`: NoteView): NoteView
+    
+    fun `setDuress`(`password`: kotlin.String?)
     
     fun `setNotebookPassword`(`id`: kotlin.String, `password`: kotlin.String?)
     
@@ -1891,15 +1957,29 @@ open class NotesVault: Disposable, AutoCloseable, NotesVaultInterface {
     
 
     
-    @Throws(GhostException::class)override fun `changePassword`(`old`: kotlin.String, `new`: kotlin.String)
-        = 
+    @Throws(GhostException::class)override fun `autoBackup`(): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    callWithPointer {
+    uniffiRustCallWithError(GhostException) { _status ->
+    UniffiLib.INSTANCE.uniffi_ghostnotes_ffi_fn_method_notesvault_auto_backup(
+        it, _status)
+}
+    }
+    )
+    }
+    
+
+    
+    @Throws(GhostException::class)override fun `changePassword`(`old`: kotlin.String, `new`: kotlin.String): kotlin.String? {
+            return FfiConverterOptionalString.lift(
     callWithPointer {
     uniffiRustCallWithError(GhostException) { _status ->
     UniffiLib.INSTANCE.uniffi_ghostnotes_ffi_fn_method_notesvault_change_password(
         it, FfiConverterString.lower(`old`),FfiConverterString.lower(`new`),_status)
 }
     }
-    
+    )
+    }
     
 
     
@@ -2018,6 +2098,18 @@ open class NotesVault: Disposable, AutoCloseable, NotesVaultInterface {
     
 
     
+    @Throws(GhostException::class)override fun `disableAutoBackup`()
+        = 
+    callWithPointer {
+    uniffiRustCallWithError(GhostException) { _status ->
+    UniffiLib.INSTANCE.uniffi_ghostnotes_ffi_fn_method_notesvault_disable_auto_backup(
+        it, _status)
+}
+    }
+    
+    
+
+    
     @Throws(GhostException::class)override fun `emptyTrash`(): kotlin.UInt {
             return FfiConverterUInt.lift(
     callWithPointer {
@@ -2028,6 +2120,18 @@ open class NotesVault: Disposable, AutoCloseable, NotesVaultInterface {
     }
     )
     }
+    
+
+    
+    @Throws(GhostException::class)override fun `enableAutoBackup`(`password`: kotlin.String)
+        = 
+    callWithPointer {
+    uniffiRustCallWithError(GhostException) { _status ->
+    UniffiLib.INSTANCE.uniffi_ghostnotes_ffi_fn_method_notesvault_enable_auto_backup(
+        it, FfiConverterString.lower(`password`),_status)
+}
+    }
+    
     
 
     
@@ -2050,6 +2154,32 @@ open class NotesVault: Disposable, AutoCloseable, NotesVaultInterface {
     uniffiRustCallWithError(GhostException) { _status ->
     UniffiLib.INSTANCE.uniffi_ghostnotes_ffi_fn_method_notesvault_export_notes(
         it, FfiConverterSequenceString.lower(`ids`),FfiConverterString.lower(`password`),FfiConverterBoolean.lower(`withFiles`),_status)
+}
+    }
+    )
+    }
+    
+
+    
+    @Throws(GhostException::class)override fun `hasAutoBackup`(): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    callWithPointer {
+    uniffiRustCallWithError(GhostException) { _status ->
+    UniffiLib.INSTANCE.uniffi_ghostnotes_ffi_fn_method_notesvault_has_auto_backup(
+        it, _status)
+}
+    }
+    )
+    }
+    
+
+    
+    @Throws(GhostException::class)override fun `hasDuress`(): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    callWithPointer {
+    uniffiRustCallWithError(GhostException) { _status ->
+    UniffiLib.INSTANCE.uniffi_ghostnotes_ffi_fn_method_notesvault_has_duress(
+        it, _status)
 }
     }
     )
@@ -2207,6 +2337,18 @@ open class NotesVault: Disposable, AutoCloseable, NotesVaultInterface {
     }
     )
     }
+    
+
+    
+    @Throws(GhostException::class)override fun `setDuress`(`password`: kotlin.String?)
+        = 
+    callWithPointer {
+    uniffiRustCallWithError(GhostException) { _status ->
+    UniffiLib.INSTANCE.uniffi_ghostnotes_ffi_fn_method_notesvault_set_duress(
+        it, FfiConverterOptionalString.lower(`password`),_status)
+}
+    }
+    
     
 
     
