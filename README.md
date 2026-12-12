@@ -116,7 +116,7 @@ GhostNotes has **not had an independent security audit**. Please also know:
 - Changing the master password does not replace the data key. Someone who already has an old copy of the vault and the old password can still open that copy.
 - A rooted or compromised phone can defeat any app's protection.
 
-Found a security problem? Please report it privately through the repository's **Security** tab rather than a public issue.
+Found a security problem? Please do not post the details in a public issue. Open an issue that only asks for a private way to contact the maintainer.
 
 ## 🔧 Build from source
 
