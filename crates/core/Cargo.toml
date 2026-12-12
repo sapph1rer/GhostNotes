@@ -1,0 +1,24 @@
+[package]
+name = "ghostnotes-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+aes-gcm = "0.10"
+argon2 = { version = "0.5", features = ["zeroize"] }
+rusqlite = { version = "0.44", features = ["bundled", "serialize"] }
+serde = { version = "1", features = ["derive"] }
+ciborium = "0.2"
+serde_bytes = "0.11"
+sha2 = "0.10"
+zeroize = { version = "1", features = ["derive"] }
+thiserror = "1"
+
+# Page locking for keys (see memlock.rs)
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_System_Memory"] }

@@ -1,0 +1,21 @@
+[package]
+name = "ghostnotes-ffi"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib", "lib"]
+name = "ghostnotes_ffi"
+
+[[bin]]
+name = "uniffi-bindgen"
+path = "uniffi-bindgen.rs"
+
+[dependencies]
+ghostnotes-core = { path = "../core" }
+uniffi = { version = "0.28", features = ["cli"] }
+pulldown-cmark = { version = "0.13", default-features = false }
+thiserror = "1"
+zeroize = "1"
