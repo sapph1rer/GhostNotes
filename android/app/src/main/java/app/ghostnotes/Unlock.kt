@@ -1,5 +1,6 @@
 package app.ghostnotes
 
+import android.view.View
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -28,7 +29,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -41,6 +41,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -48,6 +49,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -101,6 +103,9 @@ fun CenteredColumn(content: @Composable () -> Unit) = Column(
 @Composable
 fun PasswordField(value: String, label: String, ime: ImeAction = ImeAction.Next, onDone: () -> Unit = {}, onChange: (String) -> Unit) {
     var show by remember { mutableStateOf(false) }
+    // Dialogs are their own windows: keep autofill services away from passwords there too.
+    val view = LocalView.current
+    SideEffect { view.rootView.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS }
     OutlinedTextField(
         value, onChange, Modifier.fillMaxWidth(), label = { Text(label) }, singleLine = true, shape = RoundedCornerShape(12.dp),
         visualTransformation = if (show) VisualTransformation.None else PasswordVisualTransformation(),
@@ -211,7 +216,7 @@ fun UnlockScreen(state: AppState, activity: FragmentActivity) {
             return
         }
         BiometricKey.prompt(activity, tr("Unlock GhostNotes"), cipher, onSuccess = { c ->
-            val key = BiometricKey.load(activity, c)
+            val key = runCatching { BiometricKey.load(activity, c) }.getOrElse { error = errorText(it); return@prompt }
             try {
                 if (state.attempt { vault.unlockWithKey(key) }) state.onUnlocked() else error = state.message
             } finally {
@@ -253,45 +258,3 @@ fun UnlockScreen(state: AppState, activity: FragmentActivity) {
     }
     if (recovering) RecoveryDialog(state, vault) { recovering = false }
 }
-
-@Composable
-private fun RecoveryDialog(state: AppState, vault: NotesVault, onDismiss: () -> Unit) {
-    var phrase by remember { mutableStateOf("") }
-    var pw by remember { mutableStateOf("") }
-    var pw2 by remember { mutableStateOf("") }
-    var busy by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
-    val scope = rememberCoroutineScope()
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(tr("Recover your vault")) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(tr("Type your recovery words, then choose a new master password."), color = Ink.dim)
-                OutlinedTextField(
-                    phrase, { phrase = it }, Modifier.fillMaxWidth(), label = { Text(tr("Recovery phrase")) }, minLines = 3,
-                    keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Password),
-                )
-                PasswordField(pw, tr("New master password")) { pw = it }
-                PasswordField(pw2, tr("Confirm new password"), ImeAction.Done) { pw2 = it }
-                StrengthMeter(pw)
-                ErrorText(error)
-            }
-        },
-        confirmButton = {
-            TextButton({
-                error = passwordProblem(pw, pw2)
-                if (error == null) scope.launch {
-                    busy = true
-                    bg { vault.unlockWithRecovery(phrase, pw) }
-                        .onSuccess { onDismiss(); state.onUnlocked() }
-                        .onFailure { error = errorText(it) }
-                    busy = false
-                }
-            }, enabled = !busy) { Text(if (busy) tr("Checking…") else tr("Recover")) }
-        },
-        dismissButton = { TextButton(onDismiss) { Text(tr("Cancel")) } },
-    )
-}
-
-/** Shows a new recovery phrase once, numbered, so it can be written down. */

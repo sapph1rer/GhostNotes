@@ -395,7 +395,8 @@ private fun PdfPages(bytes: ByteArray) {
             val bmp = remember(i) {
                 synchronized(renderer) {
                     renderer.openPage(i).use { p ->
-                        Bitmap.createBitmap(width, width * p.height / p.width, Bitmap.Config.ARGB_8888).also {
+                        // A crafted page can claim any shape; cap it so it can't exhaust memory.
+                        Bitmap.createBitmap(width, (width.toLong() * p.height / p.width.coerceAtLeast(1)).coerceIn(1L, width * 4L).toInt(), Bitmap.Config.ARGB_8888).also {
                             it.eraseColor(android.graphics.Color.WHITE)
                             p.render(it, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
                         }

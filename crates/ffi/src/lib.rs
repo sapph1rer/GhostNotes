@@ -282,6 +282,10 @@ impl NotesVault {
         self.v().is_unlocked()
     }
 
+    pub fn check_password(&self, password: String) -> R<()> {
+        Ok(self.v().check_password(&password)?)
+    }
+
     pub fn change_password(&self, old: String, new: String) -> R<()> {
         Ok(self.v().change_password(&old, &new)?)
     }

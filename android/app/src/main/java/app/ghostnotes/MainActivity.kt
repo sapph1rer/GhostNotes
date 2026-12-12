@@ -1,12 +1,16 @@
 package app.ghostnotes
 
 import android.content.BroadcastReceiver
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
+import android.view.View
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import androidx.activity.compose.setContent
@@ -157,17 +161,22 @@ class AppState(ctx: Context) {
         refresh()
     }
 
-    /** Drops every key and decrypted note in Rust and every copy the UI holds. */
-    fun lock() {
+    /**
+     * Drops every key and decrypted note in Rust and every copy the UI holds.
+     * A lock while the app is away keeps the clipboard, or nothing could be pasted elsewhere.
+     */
+    fun lock(clearClipboard: Boolean = true) {
         vault?.lock()
         unlocked = false
         screen = Screen.Home
+        pane = Pane.All
         query = ""
+        message = null
         notes = emptyList()
         notebooks = emptyList()
         tags = emptyList()
         recoveryToShow = null
-        SecureClipboard.clearNow(app)
+        if (clearClipboard) SecureClipboard.clearNow(app)
     }
 
     /** Runs a vault call and shows its error instead of crashing. */
@@ -186,6 +195,19 @@ class AppState(ctx: Context) {
 class MainActivity : FragmentActivity() {
     private lateinit var state: AppState
     private var stoppedAt = 0L
+    /** A system file or photo picker we opened is in front. */
+    private var picking = false
+    private val handler = Handler(Looper.getMainLooper())
+    private val lockAway = Runnable { if (state.unlocked) state.lock(clearClipboard = false) }
+    /** Text copied or cut inside a text field gets the same flag and timer as the copy buttons. */
+    private val clipGuard = ClipboardManager.OnPrimaryClipChangedListener {
+        if (!state.unlocked || state.inactive) return@OnPrimaryClipChangedListener
+        val cm = getSystemService(ClipboardManager::class.java)
+        // Compose text fields label their clips "plain text". Checking first means other apps' clips are never read.
+        if (cm.primaryClipDescription?.label != "plain text") return@OnPrimaryClipChangedListener
+        val text = cm.primaryClip?.getItemAt(0)?.text
+        if (!text.isNullOrEmpty()) SecureClipboard.copy(this, text.toString(), state.clipboardSeconds)
+    }
     private val screenOff = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             if (state.lockOnScreenOff) state.lock()
@@ -201,6 +223,12 @@ class MainActivity : FragmentActivity() {
         if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false)
         // Ignore taps that pass through another app's overlay (tapjacking).
         window.decorView.filterTouchesWhenObscured = true
+        if (Build.VERSION.SDK_INT >= 31) window.setHideOverlayWindows(true)
+        // Autofill services never see what is typed here.
+        window.decorView.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
+        // Only real accessibility tools may read the screen, not any app holding an accessibility service.
+        if (Build.VERSION.SDK_INT >= 34) window.decorView.setAccessibilityDataSensitive(View.ACCESSIBILITY_DATA_SENSITIVE_YES)
+        getSystemService(ClipboardManager::class.java).addPrimaryClipChangedListener(clipGuard)
         setContent {
             GhostTheme(state.theme) {
                 IncognitoKeyboard {
@@ -224,6 +252,9 @@ class MainActivity : FragmentActivity() {
 
     override fun onDestroy() {
         unregisterReceiver(screenOff)
+        getSystemService(ClipboardManager::class.java).removePrimaryClipChangedListener(clipGuard)
+        handler.removeCallbacks(lockAway)
+        state.lock(clearClipboard = false)
         super.onDestroy()
     }
 
@@ -234,18 +265,32 @@ class MainActivity : FragmentActivity() {
 
     override fun onResume() {
         super.onResume()
+        picking = false
         state.inactive = false
     }
+
+    @Deprecated("Every activity result launcher ends up here")
+    override fun startActivityForResult(intent: Intent, requestCode: Int, options: Bundle?) {
+        picking = true
+        @Suppress("DEPRECATION")
+        super.startActivityForResult(intent, requestCode, options)
+    }
+
+    /** Choosing a file takes a while and must not lock under the user's feet; screen-off still locks. */
+    private fun awayLimit() = maxOf(state.autoLockMinutes, if (picking) 5 else 0) * 60_000L
 
     override fun onStop() {
         super.onStop()
         stoppedAt = SystemClock.elapsedRealtime()
+        // Lock while still away, so keys don't sit in memory until the user returns.
+        handler.postDelayed(lockAway, awayLimit())
     }
 
     override fun onStart() {
         super.onStart()
+        handler.removeCallbacks(lockAway)
         val away = SystemClock.elapsedRealtime() - stoppedAt
-        if (stoppedAt != 0L && away >= state.autoLockMinutes * 60_000L) state.lock()
+        if (stoppedAt != 0L && away >= awayLimit()) state.lock(clearClipboard = false)
     }
 }
 

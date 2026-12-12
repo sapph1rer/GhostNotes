@@ -12,7 +12,13 @@ pub const WORDS: usize = 12;
 const OLD_WORDS: usize = 24;
 
 pub fn generate() -> Zeroizing<String> {
-    Zeroizing::new(crate::strength::passphrase_exact(WORDS).replace('-', " "))
+    // A few list words are hyphenated ("yo-yo") and would read back as two, so draw again.
+    loop {
+        let p = Zeroizing::new(crate::strength::passphrase_exact(WORDS));
+        if p.split('-').count() == WORDS {
+            return Zeroizing::new(p.replace('-', " "));
+        }
+    }
 }
 
 /// Case, extra spaces, dashes and line breaks are ignored. None if a word is not on the list
@@ -32,6 +38,15 @@ pub fn key(phrase: &str) -> Option<Key> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn every_generated_phrase_parses() {
+        // About 1 in 160 raw draws holds a hyphenated list word, so 3000 tries would hit one.
+        for _ in 0..3000 {
+            let p = super::generate();
+            assert!(super::key(&p).is_some(), "{}", p.as_str());
+        }
+    }
+
     #[test]
     fn phrase_roundtrip_is_forgiving() {
         let p = super::generate();

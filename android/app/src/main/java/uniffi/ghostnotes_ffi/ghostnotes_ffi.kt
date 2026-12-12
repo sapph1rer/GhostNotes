@@ -802,6 +802,8 @@ internal interface UniffiForeignFutureCompleteVoid : com.sun.jna.Callback {
 
 
 
+
+
 // A JNA Library to expose the extern-C FFI definitions.
 // This is an implementation detail which will be called internally by the public API.
 
@@ -838,6 +840,8 @@ internal interface UniffiLib : Library {
     fun uniffi_ghostnotes_ffi_fn_method_notesvault_attachments(`ptr`: Pointer,`note`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_ghostnotes_ffi_fn_method_notesvault_change_password(`ptr`: Pointer,`old`: RustBuffer.ByValue,`new`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Unit
+    fun uniffi_ghostnotes_ffi_fn_method_notesvault_check_password(`ptr`: Pointer,`password`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     fun uniffi_ghostnotes_ffi_fn_method_notesvault_close_notebook(`ptr`: Pointer,`id`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
@@ -1053,6 +1057,8 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_ghostnotes_ffi_checksum_method_notesvault_change_password(
     ): Short
+    fun uniffi_ghostnotes_ffi_checksum_method_notesvault_check_password(
+    ): Short
     fun uniffi_ghostnotes_ffi_checksum_method_notesvault_close_notebook(
     ): Short
     fun uniffi_ghostnotes_ffi_checksum_method_notesvault_create_note(
@@ -1170,6 +1176,9 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_ghostnotes_ffi_checksum_method_notesvault_change_password() != 52869.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_ghostnotes_ffi_checksum_method_notesvault_check_password() != 32699.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_ghostnotes_ffi_checksum_method_notesvault_close_notebook() != 50004.toShort()) {
@@ -1677,6 +1686,8 @@ public interface NotesVaultInterface {
     
     fun `changePassword`(`old`: kotlin.String, `new`: kotlin.String)
     
+    fun `checkPassword`(`password`: kotlin.String)
+    
     fun `closeNotebook`(`id`: kotlin.String)
     
     fun `createNote`(`notebook`: kotlin.String): kotlin.String
@@ -1886,6 +1897,18 @@ open class NotesVault: Disposable, AutoCloseable, NotesVaultInterface {
     uniffiRustCallWithError(GhostException) { _status ->
     UniffiLib.INSTANCE.uniffi_ghostnotes_ffi_fn_method_notesvault_change_password(
         it, FfiConverterString.lower(`old`),FfiConverterString.lower(`new`),_status)
+}
+    }
+    
+    
+
+    
+    @Throws(GhostException::class)override fun `checkPassword`(`password`: kotlin.String)
+        = 
+    callWithPointer {
+    uniffiRustCallWithError(GhostException) { _status ->
+    UniffiLib.INSTANCE.uniffi_ghostnotes_ffi_fn_method_notesvault_check_password(
+        it, FfiConverterString.lower(`password`),_status)
 }
     }
     

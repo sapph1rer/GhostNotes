@@ -146,7 +146,8 @@ fun ScanDialog(onDismiss: () -> Unit, onData: (ByteArray) -> Unit) = Dialog(onDi
                         img.use {
                             val plane = it.planes[0]
                             val bytes = ByteArray(plane.buffer.remaining()).also { b -> plane.buffer.get(b) }
-                            val text = decodeQr(it.width.toUInt(), it.height.toUInt(), plane.rowStride.toUInt(), bytes)
+                            // A frame that trips the decoder is skipped, not a crash.
+                            val text = runCatching { decodeQr(it.width.toUInt(), it.height.toUInt(), plane.rowStride.toUInt(), bytes) }.getOrNull()
                             if (text != null) ContextCompat.getMainExecutor(c).execute { onCode(text) }
                         }
                     }

@@ -19,13 +19,13 @@ import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.FactCheck
 import androidx.compose.material.icons.outlined.Fingerprint
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.InsertDriveFile
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.PhonelinkLock
 import androidx.compose.material.icons.outlined.QrCode2
 import androidx.compose.material.icons.outlined.QrCodeScanner
-import androidx.compose.material.icons.outlined.Restore
 import androidx.compose.material.icons.outlined.ScreenshotMonitor
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.TextSnippet
@@ -68,7 +68,15 @@ private class PasswordAsk(val title: String, val text: String, val confirm: Stri
 
 private class Confirm(val title: String, val text: String, val button: String, val danger: Boolean, val run: () -> Unit)
 
-private enum class Sheet { Language, About, Security, ChangePassword }
+private enum class Sheet { Language, About, Security, ChangePassword, Export, Import }
+
+@Composable
+private fun ChoiceDialog(title: String, onDismiss: () -> Unit, options: @Composable () -> Unit) = AlertDialog(
+    onDismissRequest = onDismiss,
+    title = { Text(title) },
+    text = { Column { options() } },
+    confirmButton = { TextButton(onDismiss) { Text(tr("Cancel")) } },
+)
 
 @Composable
 fun SettingsScreen(state: AppState, activity: MainActivity) {
@@ -108,31 +116,47 @@ fun SettingsScreen(state: AppState, activity: MainActivity) {
         }
     }
 
-    val restore = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        read(uri) { bytes ->
-            ask = PasswordAsk(tr("Restore from backup"), tr("Enter the backup's master password. It is checked before anything is replaced."), tr("Check")) { pw ->
-                val r = verifyBackup(bytes, pw)
-                scope.launch {
-                    report = r to {
-                        // The activity's scope: locking removes this screen, and its own scope with it.
-                        activity.lifecycleScope.launch {
-                            state.busy = true
-                            state.lock()
-                            v.destroy()
-                            state.vault = null
-                            val result = bg { restoreBackup(bytes, pw, state.path) }
-                            BiometricKey.reset(activity) // the backup may hold a different data key
-                            state.vault = NotesVault.open(state.path)
-                            state.busy = false
-                            state.message = result.fold({ tr("Backup restored. Unlock with the backup's master password.") }, { errorText(it) })
-                        }
+    fun restore(bytes: ByteArray) {
+        ask = PasswordAsk(tr("Restore from backup"), tr("Enter the backup's master password. It is checked before anything is replaced."), tr("Check")) { pw ->
+            val r = verifyBackup(bytes, pw)
+            scope.launch {
+                report = r to {
+                    // The activity's scope: locking removes this screen, and its own scope with it.
+                    activity.lifecycleScope.launch {
+                        state.busy = true
+                        state.lock()
+                        v.destroy()
+                        state.vault = null
+                        val result = bg { restoreBackup(bytes, pw, state.path) }
+                        BiometricKey.reset(activity) // the backup may hold a different data key
+                        state.vault = NotesVault.open(state.path)
+                        state.busy = false
+                        state.message = result.fold({ tr("Backup restored. Unlock with the backup's master password.") }, { errorText(it) })
                     }
                 }
             }
         }
     }
 
-    val importNote = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> read(uri) { received = it } }
+    // One "file" choice for both kinds: a vault backup says so in its first bytes.
+    val importFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        read(uri) { if (it.size > 8 && it.decodeToString(0, 8) == "GNBACK01") restore(it) else received = it }
+    }
+
+    fun exportFile() {
+        ask = PasswordAsk(tr("Export backup"), tr("Enter your master password."), tr("Export")) { pw ->
+            val bytes = v.exportBackup(pw)
+            scope.launch {
+                pendingBytes = bytes
+                saveBackup.launch("GhostNotes-${SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).format(Date())}.gnbak")
+            }
+        }
+    }
+
+    fun exportQr() {
+        val ids = v.notes(NoteFilter(null, null, false, false, "", SortBy.UPDATED)).map { it.id }
+        if (ids.isEmpty()) state.message = tr("There are no notes to export.") else sending = ids
+    }
 
     BackScaffold(tr("Settings"), { state.screen = Screen.Home }) {
         Section(tr("Security")) {
@@ -164,7 +188,13 @@ fun SettingsScreen(state: AppState, activity: MainActivity) {
                     tr("Recovery phrase"),
                     tr("12 words are shown once. A new phrase cancels the old one."),
                     tr("Show phrase"), false,
-                ) { state.attempt { state.recoveryToShow = v.createRecovery(); hasRecovery = true } }
+                ) {
+                    ask = PasswordAsk(tr("Recovery phrase"), tr("Enter your master password."), tr("Show phrase")) { pw ->
+                        v.checkPassword(pw)
+                        val phrase = v.createRecovery()
+                        scope.launch { state.recoveryToShow = phrase; hasRecovery = true }
+                    }
+                }
             }
             SettingRow(
                 Icons.Outlined.TextSnippet, tr("Recovery phrase"),
@@ -194,23 +224,9 @@ fun SettingsScreen(state: AppState, activity: MainActivity) {
             Segmented(ThemeMode.entries, state.theme, { tr(it.label) }, state::setThemeMode)
         }
         Section(tr("Backup & sharing")) {
-            SettingRow(Icons.Outlined.Upload, tr("Export backup"), tr("The whole vault in one encrypted file"), onClick = {
-                ask = PasswordAsk(tr("Export backup"), tr("Enter your master password."), tr("Export")) { pw ->
-                    val bytes = v.exportBackup(pw)
-                    scope.launch {
-                        pendingBytes = bytes
-                        saveBackup.launch("GhostNotes-${SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).format(Date())}.gnbak")
-                    }
-                }
-            })
+            SettingRow(Icons.Outlined.Upload, tr("Export"), tr("To a file or QR codes"), onClick = { sheet = Sheet.Export })
+            SettingRow(Icons.Outlined.Download, tr("Import"), tr("From a file or a QR scan"), onClick = { sheet = Sheet.Import })
             SettingRow(Icons.Outlined.FactCheck, tr("Test a backup"), tr("Check that a backup can be restored"), onClick = { testBackup.launch(arrayOf("*/*")) })
-            SettingRow(Icons.Outlined.Restore, tr("Restore from backup"), tr("Replaces everything in this vault"), onClick = { restore.launch(arrayOf("*/*")) })
-            SettingRow(Icons.Outlined.QrCode2, tr("Export as QR codes"), tr("Move your notes to another phone. No file is saved."), onClick = {
-                val ids = v.notes(NoteFilter(null, null, false, false, "", SortBy.UPDATED)).map { it.id }
-                if (ids.isEmpty()) state.message = tr("There are no notes to export.") else sending = ids
-            })
-            SettingRow(Icons.Outlined.QrCodeScanner, tr("Scan QR code"), tr("Receive notes from another phone"), onClick = { scanning = true })
-            SettingRow(Icons.Outlined.Download, tr("Import shared notes"), tr("Open a .gnote file"), onClick = { importNote.launch(arrayOf("*/*")) })
         }
         Section(tr("About")) {
             SettingRow(Icons.Outlined.Info, tr("About GhostNotes"), tr("Version %s", VERSION), onClick = { sheet = Sheet.About })
@@ -264,6 +280,14 @@ fun SettingsScreen(state: AppState, activity: MainActivity) {
             },
             confirmButton = { TextButton({ sheet = null }) { Text("OK") } },
         )
+        Sheet.Export -> ChoiceDialog(tr("Export"), { sheet = null }) {
+            SettingRow(Icons.Outlined.InsertDriveFile, tr("File"), tr("The whole vault in one encrypted file"), onClick = { sheet = null; exportFile() })
+            SettingRow(Icons.Outlined.QrCode2, tr("QR codes"), tr("Move your notes to another phone. No file is saved."), onClick = { sheet = null; exportQr() })
+        }
+        Sheet.Import -> ChoiceDialog(tr("Import"), { sheet = null }) {
+            SettingRow(Icons.Outlined.InsertDriveFile, tr("File"), tr("A backup or shared notes"), onClick = { sheet = null; importFile.launch(arrayOf("*/*")) })
+            SettingRow(Icons.Outlined.QrCodeScanner, tr("Scan QR code"), tr("Receive notes from another phone"), onClick = { sheet = null; scanning = true })
+        }
         Sheet.ChangePassword -> ChangePasswordDialog(v) { ok -> sheet = null; if (ok) state.message = tr("Master password changed.") }
         null -> {}
     }

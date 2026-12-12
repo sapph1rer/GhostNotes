@@ -296,10 +296,7 @@ impl Vault {
             return Err(Error::Throttled(wait));
         }
         match self.password_key(password) {
-            Ok(key) => {
-                self.conn.execute("DELETE FROM meta WHERE k = 'fails'", [])?;
-                self.unlock_with_key(&*key)
-            }
+            Ok(key) => self.unlock_with_key(&*key),
             Err(Error::Decrypt) => {
                 let mut rec = (self.failures()?.0 + 1).to_le_bytes().to_vec();
                 rec.extend(((now_ms() / 1000) as u64).to_le_bytes());
@@ -333,6 +330,8 @@ impl Vault {
             }
         }
         self.unlocked = Some(u);
+        // Holding the data key proves the owner, so old misses stop counting (biometric unlock too).
+        self.conn.execute("DELETE FROM meta WHERE k = 'fails'", [])?;
         Ok(())
     }
 
@@ -347,6 +346,12 @@ impl Vault {
 
     pub fn data_key(&self) -> Result<Key> {
         Ok(Zeroizing::new(*self.un()?.key))
+    }
+
+    /// Asks for the master password again before something that outlives this session.
+    pub fn check_password(&self, password: &str) -> Result<()> {
+        self.un()?;
+        self.password_key(password).map(drop)
     }
 
     pub fn change_password(&mut self, old: &str, new: &str) -> Result<()> {
@@ -380,9 +385,7 @@ impl Vault {
         let rk = crate::recovery::key(phrase).ok_or_else(|| Error::Invalid("Check the recovery words: one is misspelled or missing".into()))?;
         let dek = crypto::open(&rk, &self.meta("recovery")?, b"recovery")?;
         self.unlock_with_key(&dek)?;
-        self.set_password(new)?;
-        self.conn.execute("DELETE FROM meta WHERE k = 'fails'", [])?;
-        Ok(())
+        self.set_password(new)
     }
 
     // ---- notebooks ----
@@ -797,6 +800,12 @@ mod tests {
         assert_eq!(v.failed_attempts().unwrap(), 0);
         v.lock();
         v.unlock("new-master").unwrap();
+        assert!(v.check_password("new-master").is_ok() && v.check_password("master").is_err());
+        let dek = v.data_key().unwrap();
+        v.lock();
+        assert!(v.unlock("x").is_err());
+        v.unlock_with_key(&*dek).unwrap();
+        assert_eq!(v.failed_attempts().unwrap(), 0, "biometric unlock clears the count");
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
 }

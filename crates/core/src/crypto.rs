@@ -57,7 +57,7 @@ impl KdfParams {
         let u = |i: usize| b.get(i..i + 4).map(|s| u32::from_le_bytes(s.try_into().unwrap())).ok_or(Error::Format);
         let p = Self { m_kib: u(0)?, t: u(4)?, p: u(8)? };
         // Refuse absurd params from a tampered file (memory bomb / zero-cost KDF).
-        if !(8 * 1024..=4 * 1024 * 1024).contains(&p.m_kib) || !(1..=64).contains(&p.t) || !(1..=16).contains(&p.p) {
+        if !(8 * 1024..=256 * 1024).contains(&p.m_kib) || !(1..=16).contains(&p.t) || !(1..=16).contains(&p.p) {
             return Err(Error::Format);
         }
         Ok(p)
@@ -141,5 +141,8 @@ mod tests {
     fn kdf_params_reject_tampering() {
         assert_eq!(KdfParams::from_bytes(&KdfParams::DEFAULT.to_bytes()).unwrap(), KdfParams::DEFAULT);
         assert!(KdfParams::from_bytes(&KdfParams { m_kib: 1, t: 1, p: 1 }.to_bytes()).is_err());
+        // A crafted share must not be able to exhaust a phone's memory or stall it.
+        assert!(KdfParams::from_bytes(&KdfParams { m_kib: 4 * 1024 * 1024, t: 3, p: 4 }.to_bytes()).is_err());
+        assert!(KdfParams::from_bytes(&KdfParams { t: 64, ..KdfParams::DEFAULT }.to_bytes()).is_err());
     }
 }

@@ -123,7 +123,11 @@ pub fn verify_backup(bytes: &[u8], password: &str) -> Result<(Counts, Zeroizing<
 pub fn restore_backup(bytes: &[u8], password: &str, path: &Path) -> Result<Counts> {
     let (counts, snap) = verify_backup(bytes, password)?;
     let tmp = path.with_extension("restore");
-    std::fs::write(&tmp, &*snap)?;
+    let mut file = std::fs::File::create(&tmp)?;
+    std::io::Write::write_all(&mut file, &snap)?;
+    // On disk before it replaces the old vault, so a power cut can't leave an empty one.
+    file.sync_all()?;
+    drop(file);
     std::fs::rename(&tmp, path)?;
     Ok(counts)
 }

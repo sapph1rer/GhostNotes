@@ -7,11 +7,10 @@ unmaintained = "workspace"
 ignore = []
 
 [licenses]
-# Everything here is compatible with GhostNotes's GPL-3.0-or-later.
+# Permissive licenses (and file-level copyleft) that can ship inside an MIT app.
 allow = [
-    "GPL-3.0-or-later", "MIT", "MIT-0", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "BSL-1.0", "CC0-1.0",
+    "MIT", "MIT-0", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "BSL-1.0", "CC0-1.0",
     "ISC", "MPL-2.0", "Unicode-3.0", "Unlicense", "Zlib", "0BSD", "OFL-1.1", "LicenseRef-UFL-1.0",
-    "LGPL-2.1-or-later",
 ]
 confidence-threshold = 0.9
 

@@ -1,57 +1,184 @@
+<div align="center">
+
+<img src="docs/logo.png" width="140" alt="GhostNotes logo">
+
 # GhostNotes
 
-Offline encrypted notes for Android. No account, no cloud, no internet permission, no analytics.
-A Rust core does all cryptography; the UI is Kotlin + Jetpack Compose.
+**Private notes that stay on your phone.**
+
+Encrypted, fully offline note-taking for Android.<br>
+No account. No cloud. No ads. No tracking. No internet permission.
+
+[![Release](https://img.shields.io/github/v/release/sapph1rer/GhostNotes?label=download&color=2ea44f)](https://github.com/sapph1rer/GhostNotes/releases/latest)
+![Android 8.0+](https://img.shields.io/badge/Android-8.0%2B-3ddc84?logo=android&logoColor=white)
+![Rust](https://img.shields.io/badge/core-Rust-b7410e?logo=rust&logoColor=white)
+![Kotlin](https://img.shields.io/badge/UI-Jetpack%20Compose-7f52ff?logo=kotlin&logoColor=white)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+
+[**Download**](#-download) · [Features](#-features) · [Security](#-security-design) · [Build](#-build-from-source) · [ภาษาไทย](#-ภาษาไทย)
+
+</div>
+
+---
+
+## 📱 Screenshots
+
+| Lock screen | Notes | Editor |
+|:---:|:---:|:---:|
+| <img src="docs/screenshots/start.jpg" width="240" alt="Lock screen"> | <img src="docs/screenshots/main.jpg" width="240" alt="Note list"> | <img src="docs/screenshots/editor.jpg" width="240" alt="Note editor"> |
+
+| Settings | About |
+|:---:|:---:|
+| <img src="docs/screenshots/settings.jpg" width="240" alt="Security and privacy settings"> | <img src="docs/screenshots/about.jpg" width="240" alt="About GhostNotes"> |
+
+## 🤔 Why GhostNotes?
+
+Most note apps keep your text on someone else's server. GhostNotes does the opposite:
+
+- **It cannot go online.** The app does not ask for the internet permission, so Android itself blocks any connection.
+- **Everything is encrypted.** Titles, text, tags, dates, notebook names and attachments are all encrypted with a key that only your password opens.
+- **No one can reset your password**, including the developer. Your recovery phrase is the only other way in.
+- **You can check all of this.** The app is open source.
+
+## ✨ Features
+
+### 📝 Writing and organising
+- Markdown editor with preview: headings, bold, italic, strikethrough, tables, code blocks with syntax highlighting
+- Checklists you can tick in the preview
+- Notebooks, tags, stars, sorting and a trash bin
+- Press and hold to select several notes, then star, tag, move, share or trash them together
+- Read-only notes to prevent accidental edits
+- Search that runs only on your device, over notes decrypted in memory
+
+### 🔐 Protection
+- Master password, plus optional fingerprint, face or screen-lock unlock
+- A separate password for any notebook you want to protect further
+- Auto-lock (now, 1, 5 or 15 minutes), lock when the screen turns off, and a one-tap panic lock
+- Text copied from a note is marked sensitive and cleared after 15–60 seconds
+- Screenshots and screen recording are blocked unless you allow them
+- Encrypted attachments (images, PDF or any file up to 64 MB); images and PDFs (Android 11+) open inside the app
+
+### 🔁 Backup, restore and sharing
+- **Export** the whole vault as one encrypted file, or selected notes as QR codes
+- **Import** from a file or by scanning QR codes, with the camera or from a photo
+- **Test a backup** to confirm every note and file in it can be decrypted
+- Share notes as a password-protected `.gnote` file
+- 12-word recovery phrase in case you forget your master password
+
+### 🎨 Comfort
+- Light, dark or system theme
+- English, ไทย, Русский, Español
+
+## 📥 Download
+
+1. Open [**Releases**](https://github.com/sapph1rer/GhostNotes/releases/latest) and download the `.apk` file.
+2. Open it on your phone and allow installation from your browser or file manager when Android asks.
+3. Create your master password, then **write down your recovery phrase** and keep it offline.
+
+Requires Android 8.0 or newer, on a 64-bit ARM phone (or an x86_64 emulator).
+
+**Check that the APK is genuine** (optional): the SHA-256 of the signing certificate is
 
 ```
-crates/core   Rust: vault, keys, recovery phrase, backup, sharing (tested on the desktop)
-crates/ffi    UniFFI bridge to Kotlin, plus the Markdown parser (pulldown-cmark)
-android/      Kotlin + Jetpack Compose app
+c42d41cbbc6790810ed8c123957877dc5fa15fd9e2037663c4c7488d9d90058b
 ```
 
-## Features
+and you can read it from your download with `apksigner verify --print-certs GhostNotes-v0.1.0.apk`.
 
-- Notebooks, each with its own key; any notebook can also be locked with its own password
-- Markdown editor and preview: headings, bold/italic/strike, code blocks with syntax highlighting, tables, checklists you can tick in preview
-- Tags, starred notes, trash, sort, private search (runs only over notes decrypted in memory)
-- Encrypted attachments (images, PDF, any file up to 64 MB). Images and PDFs (Android 11+) open in-app from memory; saving a plain copy needs a confirmation
-- Biometric unlock through BiometricPrompt + Android Keystore (StrongBox when present)
-- 12-word recovery phrase, shown once (24-word phrases from earlier builds still work)
-- Encrypted backup export, backup test (decrypts every note and file) and restore
-- Encrypted sharing of one or many notes, as a password-protected `.gnote` file or a series of QR codes (text only) scanned with the camera
-- Press and hold to select notes, then star, tag, move, share or trash them together
-- Read-only notes, secure clipboard (flagged sensitive, cleared after 15–60 s), panic lock
-- Light, dark or system theme; English, Thai, Russian and Spanish
+## 🛡 Security design
 
-## Security design
+```
+Master password ──Argon2id──▶ KEK ──wraps──▶ Data key ──wraps──▶ Notebook keys ──▶ notes & files
+```
 
-| | |
+| Area | How it works |
 |---|---|
-| Keys | Master password → Argon2id (64 MiB, ≥3 passes tuned to ~0.7 s, 4 lanes) → KEK → wraps the random data key (DEK) → DEK wraps each notebook key (NK). A locked notebook's NK is wrapped only by Argon2id(notebook password) |
-| Encryption | AES-256-GCM, fresh random 96-bit nonce per write (OS CSPRNG). The associated data binds each blob to its row (kind, id, notebook/note), so rows can't be swapped or moved |
-| Storage | SQLite with `secure_delete`; note title, body, tags, dates, notebook names and attachment names live only inside encrypted CBOR blobs. Visible: row counts, sizes, random ids |
-| Throttling | 5 free wrong passwords, then 30 s doubling to 1 h |
-| Recovery | 24 EFF words (310 bits) → SHA-256 → key that wraps a copy of the DEK. Notebook passwords can't be recovered |
-| Biometrics | Only an extra Keystore-wrapped copy of the DEK; the key needs a fresh strong biometric/screen-lock check per use and is reset when biometrics change |
-| Files | Backup and share files: magic + Argon2id params + salt, then AES-256-GCM with the whole header as associated data. Backups need the master password |
-| Memory | Keys are pinned (`mlock`) and wiped on drop; decrypted notes are zeroized on lock |
-| Android | No `INTERNET` permission (the camera is used only to scan QR shares), `FLAG_SECURE`, no recents thumbnail, tapjacking filter, incognito keyboard flag, excluded from cloud backup and device transfer, auto-lock and lock on screen off |
+| Key derivation | Argon2id, 64 MiB, at least 3 passes (tuned to about 0.7 s on your device), 4 lanes |
+| Encryption | AES-256-GCM with a fresh random nonce on every write. Each record is bound to its row, so records cannot be swapped or moved |
+| Locked notebooks | The notebook key is wrapped only by that notebook's password |
+| Storage | SQLite with `secure_delete`. Only row counts, sizes and random ids are visible |
+| Wrong passwords | 5 free attempts, then a wait that doubles from 30 seconds up to 1 hour |
+| Recovery | 12 words from the EFF list (about 155 bits). Notebook passwords cannot be recovered |
+| Biometrics | A second copy of the data key, locked in Android Keystore (StrongBox when the phone has it) |
+| Backup files | Argon2id + AES-256-GCM, with the file header authenticated |
+| Memory | Keys are pinned in RAM and wiped after use; decrypted notes are wiped on lock |
+| Android hardening | No internet permission, overlay and tapjacking protection, autofill excluded, keyboard asked not to learn, excluded from cloud backup, no recent-apps preview (Android 13+) |
 
-Known limits: the JVM, Compose and the keyboard keep their own copies of text you view or type, and GhostNotes can't wipe those. Keyboards that ignore the incognito flag may still learn words.
+The camera permission is used only to scan QR codes.
 
-## Build
+### Known limits
 
-Needs the Android SDK and NDK, plus `rustup target add aarch64-linux-android x86_64-linux-android`.
+GhostNotes has **not had an independent security audit**. Please also know:
+
+- Android, the screen toolkit and your keyboard keep their own copies of text you view or type, which the app cannot wipe.
+- A keyboard that ignores the incognito request may still learn your words.
+- Changing the phone's clock forward can shorten the wrong-password wait.
+- Changing the master password does not replace the data key. Someone who already has an old copy of the vault and the old password can still open that copy.
+- A rooted or compromised phone can defeat any app's protection.
+
+Found a security problem? Please report it privately through the repository's **Security** tab rather than a public issue.
+
+## 🔧 Build from source
+
+You need Android Studio (SDK and NDK) and Rust:
 
 ```powershell
-android\build-rust.ps1
+rustup target add aarch64-linux-android x86_64-linux-android
 ```
 
-Then open `android/` in Android Studio, or `android\gradlew.bat assembleDebug` with `JAVA_HOME` set to Android Studio's `jbr`.
-Release signing reads `android/keystore.properties` (storeFile, storePassword, keyAlias, keyPassword) if present.
+Build the Rust core (the script is for Windows PowerShell):
 
-Tests:
+```powershell
+.\android\build-rust.ps1
+```
+
+Point Java at Android Studio's runtime:
+
+```powershell
+$env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr"
+```
+
+Build the app:
+
+```powershell
+.\android\gradlew.bat -p android assembleDebug
+```
+
+Run the tests:
 
 ```powershell
 cargo test --workspace
 ```
+
+To sign a release build, add `android/keystore.properties` with `storeFile`, `storePassword`, `keyAlias` and `keyPassword`. Never commit it.
+
+### Project layout
+
+```
+crates/core   Rust: encryption, vault, recovery phrase, backup, sharing
+crates/ffi    UniFFI bridge to Kotlin, Markdown parser, QR codes
+android/      Kotlin + Jetpack Compose app
+```
+
+## 🤝 Contributing
+
+Issues and pull requests are welcome. Please run `cargo test --workspace` before opening a pull request, and never include real passwords or notes in bug reports or screenshots.
+
+## 🇹🇭 ภาษาไทย
+
+**GhostNotes** คือแอปจดบันทึกบน Android ที่เข้ารหัสทุกอย่างและทำงานออฟไลน์ทั้งหมด ไม่ต้องสมัครบัญชี ไม่มีคลาวด์ ไม่มีโฆษณา และไม่ขอสิทธิ์อินเทอร์เน็ต
+
+**เริ่มใช้งาน**
+1. ดาวน์โหลดไฟล์ `.apk` จากหน้า [Releases](https://github.com/sapph1rer/GhostNotes/releases/latest) แล้วติดตั้ง
+2. ตั้งรหัสผ่านหลัก (master password)
+3. จดวลีกู้คืน 12 คำลงกระดาษและเก็บไว้ให้ดี ถ้าลืมรหัสผ่านและทำวลีหาย จะไม่มีใครกู้ข้อมูลให้ได้
+
+**ทำอะไรได้บ้าง:** เขียนโน้ตแบบ Markdown, จัดสมุด/แท็ก/ดาว, ล็อกสมุดด้วยรหัสแยก, ปลดล็อกด้วยลายนิ้วมือ, แนบไฟล์แบบเข้ารหัส, สำรองและกู้คืนข้อมูล, ส่งโน้ตผ่าน QR code และเลือกใช้ภาษาไทยในแอปได้
+
+**ข้อควรรู้:** แอปยังไม่ผ่านการตรวจสอบความปลอดภัยจากหน่วยงานภายนอก
+
+## 📄 License
+
+[MIT](LICENSE) © 2026 sapphire!
+
+The password-strength check and recovery phrases use the [EFF long wordlist](https://www.eff.org/dice) (CC BY 3.0 US). Third-party libraries keep their own licenses.
